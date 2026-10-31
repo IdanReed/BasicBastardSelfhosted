@@ -364,6 +364,13 @@ def demand(r):
     return (r.get("leechers") or 0) / ((r.get("seeders") or 0) + 1)
 
 
+def score(r, newest):
+    """Demand, discounted by age: a release's upload happens in its first hours,
+    while seeders are scarce, so a fresher one beats a busier but older one."""
+    age_h = (newest - parse_date(r["publishDate"])).total_seconds() / 3600
+    return demand(r) / (1 + age_h / 2)
+
+
 def eligible(r, newest, max_size):
     """None when a release qualifies, else the reason it does not."""
     if "freeleech" not in (r.get("indexerFlags") or []):
@@ -470,7 +477,7 @@ def pick(targets, indexer_id):
             reasons[why] = reasons.get(why, 0) + 1
         else:
             ok.append(r)
-    ok.sort(key=lambda r: (demand(r), r.get("leechers") or 0), reverse=True)
+    ok.sort(key=lambda r: (score(r, newest), r.get("leechers") or 0), reverse=True)
     log("OK", f"{len(results)} releases, {len(ok)} eligible; rejected: "
               + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
 

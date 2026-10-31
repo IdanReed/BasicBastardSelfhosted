@@ -332,12 +332,16 @@ else:
 # torrent slots high enough that no finished torrent waits queued, and a
 # global upload cap (100 MiB/s, about 90% of the line's measured 926 Mbit/s
 # upload, so a full uplink still leaves room) as the only brake.
-# Radarr's "remove completed" never fires while nothing stops seeding.
+# Radarr's "remove completed" never fires while nothing stops seeding. Upload
+# slots grow with the measured rate (upload_slots_behavior 1), up to 20 a
+# torrent: the default 4 serves a handful of a fresh release's leechers.
 QBIT_LIMITS = {
     "max_active_downloads": 100,
     "max_active_torrents": 1100,
     "max_active_uploads": 1000,
     "max_uploads": 200,
+    "max_uploads_per_torrent": 20,
+    "upload_slots_behavior": 1,
     "max_connec": 2000,
     "connection_speed": 100,
     "dont_count_slow_torrents": True,
