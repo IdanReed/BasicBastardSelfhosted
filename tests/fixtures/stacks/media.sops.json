@@ -26,6 +26,8 @@
 	"TMDB_API_KEY": "ENC[AES256_GCM,data:/ZOylzcOlbenx1ePfbM+kkUnshHe03SAzLOigQ==,iv:ArN6orgNRlsg6H1bvhVxWmSFb4er4tzBx3IELyM7LRA=,tag:hprnivfZjNT21n1HPHExjA==,type:str]",
 	"OPENSUBTITLES_USERNAME": "ENC[AES256_GCM,data:QfMnvi+sPZuCjS8tEpal7+AO4/3AT5jnV54T4Ur3EA==,iv:5gydAtnOkCs6/XX/Q3cK08UJrJJ6DLFCqSkpesn3r50=,tag:xkTJpj9z8IkIBJBa9RDhtg==,type:str]",
 	"OPENSUBTITLES_PASSWORD": "ENC[AES256_GCM,data:vc5lKl2ECGfZwStmhl6KROzIXhhK2FZKOE4E+AurEQ==,iv:BelhevehQiII/8S6J/sqyDw3nY2YizwdjF1kndhaHos=,tag:nTu4PYf34Mlc/NLyhNIn7A==,type:str]",
+	"TORRENTLEECH_USERNAME": "ENC[AES256_GCM,data:W+6yqS/TJxRrhx/nshNjiyO33UCstTocMidXaebm,iv:J26vM5kBwNfT4rl65eC9LUshRHFKxZWiINSznWE5wCw=,tag:iL3X80kuLkk4REAGtzJMBQ==,type:str]",
+	"TORRENTLEECH_PASSWORD": "ENC[AES256_GCM,data:5lCNrtAAE6co6lMW3GQcqmNjBUIvdj5hWz0n36Yy,iv:vvsJl4ptAdbWUJ5LyWiifg/FPOeb+rPOJJ283SmKpQs=,tag:S98jJo0933b2TyYBxiP8Zw==,type:str]",
 	"sops": {
 		"age": [
 			{
@@ -33,8 +35,8 @@
 				"recipient": "age163ufha7vvweplkjw67fe9rv5nzuz33sg6hnj69mh2zngm2cu6fzqatkw2j"
 			}
 		],
-		"lastmodified": "2026-10-29T19:10:09Z",
-		"mac": "ENC[AES256_GCM,data:ur9ofq0z+HYPjCE+pDFfxuNgHmaxd91lrJ791EZ52F027r7WQDqhKxSZtOLsE8Nwngqzo74TNxaG0OoiK6T2gAzkaDg3KqwUzf6f0mBiRm+ozjnf4Q0kelYTZ6VMifk9nTVF5gOgDjxeS7jzdfv2Wr3raOwsW3OolEaSeyyC8NA=,iv:FkPfu62faHThLLipVZ8khTt8BJCFV5zl6zZ9ntco1/M=,tag:6ka0JT9YJehUEjhwfI/NqA==,type:str]",
+		"lastmodified": "2026-10-31T17:43:20Z",
+		"mac": "ENC[AES256_GCM,data:pWKw0RWEki1RPlaCALo4qpNNtS+/bpi73baLm2cjX67OQxwfnuUisatuz8c0yyYxLsEkAabtvAzlMyqqYqnNzpW2fE4vaDZBxlVsg0sgfs9rUYiHGThs36GVt60AyzgRoHncUOUP+wrGEJkQw90zeO/h+CJADcvOozk8xCuhK60=,iv:AqV1yJ2syFYKmTLn8lfgwShxfImIQ+TXE17OmeluKKQ=,tag:J6J/BqGGcjPZSwR/fS7mwA==,type:str]",
 		"unencrypted_suffix": "_unencrypted",
 		"version": "3.12.1"
 	}

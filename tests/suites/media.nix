@@ -943,11 +943,11 @@ pkgs.testers.runNixOSTest {
         services_vm.succeed("grep -qxF '*.exe' /mnt/fast/cleanuparr/config/blocklist.txt")
         services_vm.fail("grep -qxF '*.srt' /mnt/fast/cleanuparr/config/blocklist.txt")
         qc = cleanuparr_get("/api/configuration/queue_cleaner")
-        assert qc["enabled"] is True and qc["downloadingMetadataMaxStrikes"] == 5, qc
+        assert qc["enabled"] is True and qc["downloadingMetadataMaxStrikes"] == 144, qc
         fi = qc["failedImport"]
         assert fi["maxStrikes"] == 3 and fi["patternMode"] == "Exclude", fi
         stall = cleanuparr_get("/api/queue-rules/stall")
-        assert [(r["name"], r["enabled"], r["maxStrikes"]) for r in stall] == [("Stalled", True, 5)], stall
+        assert [(r["name"], r["enabled"], r["maxStrikes"]) for r in stall] == [("Stalled", True, 72)], stall
 
     with subtest("every container is in its contract state"):
         # Healthchecked services must be healthy; the two init oneshots must

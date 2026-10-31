@@ -683,6 +683,12 @@ secrets:
     targets:
       - { file: stacks/media/secrets.sops.json, key: OPENSUBTITLES_USERNAME }
       - { file: stacks/media/secrets.sops.json, key: OPENSUBTITLES_PASSWORD }
+  - name: media/torrentleech
+    class: pull
+    note: "a TorrentLeech account (private tracker, no 2FA); media-init adds it to Prowlarr, interactive-only, once both are real"
+    targets:
+      - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_USERNAME }
+      - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_PASSWORD }
   # qBittorrent WebUI password: folded into the shared `services-admin` entry
   # (QBIT_WEBUI_PASSWORD plain + QBIT_WEBUI_PASSWORD_PBKDF2 are targets there).
   # QBIT_WEBUI_USER stays a config value (media/config) — pin it to idan.

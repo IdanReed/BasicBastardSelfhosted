@@ -281,7 +281,11 @@ def configure():
     # 7. The queue cleaner. A failed import strikes unless the arr's message is
     # about this host rather than the release (a path, the disk, an unpack in
     # progress); three strikes remove, blocklist and re-search. A download
-    # stuck fetching metadata, or stalled at 0 B/s, gets five 5-minute runs.
+    # stuck fetching metadata gets 144 five-minute runs (12 h), one stalled at
+    # 0 B/s 72 (6 h): rare releases — Bitmagnet's DHT magnets especially — can
+    # take hours to find peers, and every removal blocklists a release the
+    # arr may have no substitute for. A slow torrent holds no queue slot
+    # (media-init's dont_count_slow_torrents), so waiting costs nothing.
     want = {
         "enabled": True,
         "failedImport": {
@@ -291,7 +295,7 @@ def configure():
                          "File is still being unpacked"],
             "changeCategory": False,
         },
-        "downloadingMetadataMaxStrikes": 5,
+        "downloadingMetadataMaxStrikes": 144,
     }
     have = api("/api/configuration/queue_cleaner") or {}
     drift = drifted(have, want)
@@ -301,7 +305,7 @@ def configure():
     else:
         log("queue cleaner already on - no change")
 
-    want = {"name": "Stalled", "enabled": True, "maxStrikes": 5,
+    want = {"name": "Stalled", "enabled": True, "maxStrikes": 72,
             "privacyType": "Public", "minCompletionPercentage": 0,
             "maxCompletionPercentage": 100, "resetStrikesOnProgress": True,
             "minimumProgress": None, "deletePrivateTorrentsFromClient": False,
@@ -310,7 +314,7 @@ def configure():
                  if field(r, "name") == want["name"]), None)
     if have is None:
         api("/api/queue-rules/stall", "POST", want)
-        change("stall rule 'Stalled' added (5 strikes, public torrents)")
+        change("stall rule 'Stalled' added (72 strikes, public torrents)")
     elif drifted(have, want):
         api(f"/api/queue-rules/stall/{field(have, 'id')}", "PUT", want)
         change(f"stall rule 'Stalled' updated ({', '.join(drifted(have, want))})")

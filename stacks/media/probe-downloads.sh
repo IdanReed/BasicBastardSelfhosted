@@ -6,7 +6,7 @@
 # Every $PROBE_INTERVAL_SECONDS, each video file under /data/downloads that is
 # finished — outside .incomplete (qBittorrent moves a torrent out of it when
 # the torrent completes) and untouched for $PROBE_SETTLE_SECONDS — is probed
-# once:
+# once (outside downloads/ratio, the ratio picker's seed-only torrents):
 #   - ffprobe reads its container and streams (exits 0) and finds video
 #   - a video frame decodes
 #   - the largest video file of each download (the feature or the episode, not
@@ -31,6 +31,10 @@ DOWNLOADS="$DATA/downloads"
 QUARANTINE="$DOWNLOADS/.quarantine"
 INCOMPLETE="$DOWNLOADS/.incomplete"
 AUDIOBOOKS="$DOWNLOADS/audiobooks"
+# The ratio picker's seed-only torrents: never played, never imported, and a
+# quarantined file would stop one seeding (a hit-and-run on a private
+# tracker). ClamAV still scans them.
+RATIO="$DOWNLOADS/ratio"
 NTFY_URL="${NTFY_URL:-http://ntfy/media}"
 FFPROBE="${FFPROBE:-/usr/lib/jellyfin-ffmpeg/ffprobe}"
 INTERVAL="${PROBE_INTERVAL_SECONDS:-60}"
@@ -144,7 +148,7 @@ while :; do
   touch "$HEARTBEAT"
   touch -d "@$(( $(date +%s) - SETTLE ))" /tmp/probe-settled
   : > "$SEEN.next"
-  find "$DOWNLOADS" \( -path "$QUARANTINE" -o -path "$INCOMPLETE" -o -path "$AUDIOBOOKS" \) -prune \
+  find "$DOWNLOADS" \( -path "$QUARANTINE" -o -path "$INCOMPLETE" -o -path "$AUDIOBOOKS" -o -path "$RATIO" \) -prune \
     -o -type f ! -newer /tmp/probe-settled -print | while IFS= read -r f; do
     [ -n "$f" ] && is_video "$f" || continue
     key=$(stat -c '%i:%s:%Y' "$f" 2>/dev/null) || continue
