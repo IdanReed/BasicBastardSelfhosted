@@ -105,11 +105,25 @@ def gb(n):
 # ---------------------------------------------------------------------------
 # HTTP clients
 # ---------------------------------------------------------------------------
-def prowlarr(path, raw=False, timeout=120):
-    req = urllib.request.Request(PROWLARR + path, headers={"X-Api-Key": PROWLARR_KEY})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        body = r.read()
-    return body if raw else json.loads(body or b"null")
+def prowlarr(path, raw=False, timeout=120, tries=3):
+    """GET from Prowlarr, retried: it answers 400 when a search hit its own
+    SQLite lock ("database is locked"), which clears in seconds."""
+    shown = path.split("?")[0]
+    for attempt in range(1, tries + 1):
+        req = urllib.request.Request(PROWLARR + path, headers={"X-Api-Key": PROWLARR_KEY})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = r.read()
+            return body if raw else json.loads(body or b"null")
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
+            detail = ""
+            if isinstance(e, urllib.error.HTTPError):
+                detail = e.read().decode(errors="replace")[:200].replace("\n", " ")
+            if attempt == tries:
+                raise RuntimeError(f"Prowlarr {shown}: {e} {detail}".strip()) from None
+            log("WARN", f"Prowlarr {shown} failed ({e} {detail}".strip()
+                        + f") - retry {attempt}/{tries - 1} in 15s")
+            time.sleep(15)
 
 
 class Qbit:
