@@ -861,7 +861,9 @@ services:
       # Matches ratio-picker's SEEDBOX_MAX_ACTIVE_DOWNLOADS.
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=6
       # The filter: freeleech is fixed in the script; these are the tunables.
-      - AUTOBRR_FILTER_ENABLED=true
+      # Off until TORRENTLEECH_RSS_KEY opens the RSS feed: TorrentLeech answers
+      # every .torrent download with 705 Access Denied for the current key.
+      - AUTOBRR_FILTER_ENABLED=false
       - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=2
       - AUTOBRR_MIN_SIZE=1 GB
       - AUTOBRR_MAX_SIZE=100 GB
