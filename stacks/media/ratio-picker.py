@@ -85,7 +85,10 @@ TAG = "ratio-picker"
 # ignored; every TorrentLeech release also carries a standard one.
 ALLOWED_CATS = ((2000, 2999), (5000, 5999))
 HEARTBEAT = "/tmp/ratio-picker-alive"
-DOWNLOADING = {"downloading", "metaDL", "forcedMetaDL", "stalledDL", "queuedDL",
+# States that hold a download slot. stalledDL does not: a swarm whose seeders left
+# can stall a torrent for hours, and qBittorrent itself stops counting it
+# (dont_count_slow_torrents) — it finishes whenever a seeder returns.
+DOWNLOADING = {"downloading", "metaDL", "forcedMetaDL", "queuedDL",
                "forcedDL", "checkingDL", "allocating"}
 
 halted = None          # reason string once a private-flag check fails
