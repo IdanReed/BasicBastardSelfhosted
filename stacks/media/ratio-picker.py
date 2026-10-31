@@ -6,8 +6,11 @@ Clients ("targets"), in priority order:
   seedbox  a rented seedbox's qBittorrent behind swizzin's basic auth
            (SEEDBOX_QBIT_URL + SEEDBOX_USERNAME/PASSWORD; off while either
            credential is a changeme placeholder). Serves only TorrentLeech, so
-           the picker also holds DHT, PeX and LSD off for the whole client.
-           Its disk is small, so it ROTATES: when a pick does not fit its
+           the picker also holds DHT, PeX and LSD off for the whole client,
+           with its download cap and disk threads (SEEDBOX_DL_LIMIT_MIB,
+           SEEDBOX_ASYNC_IO_THREADS): its shared disk cannot write a full-speed
+           download and serve reads at once, and an upload starved of reads
+           earns nothing. Its disk is small, so it ROTATES: when a pick does not fit its
            budget, the picker deletes (with data) its least productive
            torrents that already met the per-torrent 1:1 minimum — never one
            below it, which would be a hit-and-run.
@@ -145,13 +148,14 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
 class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, max_total_gb, max_size_gb, max_adds,
-                 min_leechers, min_demand, max_age_h, rotate=False):
+                 min_leechers, min_demand, max_age_h, rotate=False, tuning=None):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.max_active, self.max_adds = max_active, max_adds
         self.max_total, self.max_size = max_total_gb * 1e9, max_size_gb * 1e9
         self.min_leechers, self.min_demand, self.max_age_h = min_leechers, min_demand, max_age_h
+        self.tuning = tuning or {}
         self.headers = {"Referer": self.url}
         if basic_auth:
             token = base64.b64encode(f"{user}:{password}".encode()).decode()
@@ -214,7 +218,9 @@ def targets_from_env():
             max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int),
             min_leechers=env_num("SEEDBOX_MIN_LEECHERS", 5, int),
             min_demand=env_num("SEEDBOX_MIN_DEMAND", 0.8),
-            max_age_h=env_num("SEEDBOX_MAX_AGE_HOURS", 8)))
+            max_age_h=env_num("SEEDBOX_MAX_AGE_HOURS", 8),
+            tuning={"dl_limit": int(env_num("SEEDBOX_DL_LIMIT_MIB", 0) * 1048576),
+                    "async_io_threads": env_num("SEEDBOX_ASYNC_IO_THREADS", 8, int)}))
     else:
         log("OK", "seedbox target off (no SEEDBOX_QBIT_URL, or its login is a placeholder)")
     out.append(Target(
@@ -283,14 +289,17 @@ def prepare(t):
     elif t.save_path and (have.get("savePath") or "").rstrip("/") != t.save_path:
         t.call("torrents/editCategory", {"category": CATEGORY, "savePath": path})
         t.log("OK", f"repointed category {CATEGORY!r} -> {path}")
-    if t.private_only:
+    if t.private_only or t.tuning:
         prefs = t.call("app/preferences")
-        want = {"dht": False, "pex": False, "lsd": False}
+        want = dict(t.tuning)
+        if t.private_only:
+            want.update({"dht": False, "pex": False, "lsd": False})
         drift = {k: v for k, v in want.items() if prefs.get(k) != v}
         if drift:
-            t.call("app/setPreferences", {"json": json.dumps(want)})
-            t.log("OK", f"turned {', '.join(drift)} off for the whole client "
-                        f"(it serves only private torrents)")
+            t.call("app/setPreferences", {"json": json.dumps(drift)})
+            t.log("OK", "set " + ", ".join(f"{k} {prefs.get(k)} -> {v}" for k, v in drift.items())
+                        + (" (DHT/PeX/LSD off: it serves only private torrents)"
+                           if t.private_only and {"dht", "pex", "lsd"} & drift.keys() else ""))
     t.torrents = t.call("torrents/info")
 
 
