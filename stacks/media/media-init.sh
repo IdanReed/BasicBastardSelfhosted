@@ -627,8 +627,8 @@ else:
 # A private tracker with a ratio to keep, so the arrs must never grab from it
 # on their own: it sits on a sync profile with RSS and automatic search off and
 # interactive search on, and is used only for a release picked by hand in an
-# arr's Interactive Search. To let the arrs use it automatically, point
-# TL_PROFILE at "Standard".
+# arr's Interactive Search. To let the arrs use it automatically, set its
+# sync profile in TL_INDEXERS to "Standard".
 #
 # Its torrents carry the private flag, so qBittorrent never uses DHT, PeX or
 # LSD for them although all three stay on for the public path (Bitmagnet's
@@ -640,62 +640,83 @@ else:
 # login when the indexer is created, so bad credentials are a WARN and the
 # next run retries; the credentials are written only then (Prowlarr masks them
 # on read), so a changed password is entered in Prowlarr's UI.
-TL_NAME = "TorrentLeech"
-TL_PROFILE = "Interactive only"
-TL_PROFILE_FLAGS = {"enableRss": False, "enableAutomaticSearch": False,
-                    "enableInteractiveSearch": True}
+#
+# A second copy of the account, "TorrentLeech (freeleech)", lists freeleech
+# releases only and sits on a sync profile with every search off: the arrs
+# never use it, and the ratio picker searches it — every result a candidate,
+# where the full listing is mostly not freeleech.
+TL_INDEXERS = [
+    # (indexer name, sync profile, profile flags, freeleech-only listing)
+    ("TorrentLeech", "Interactive only",
+     {"enableRss": False, "enableAutomaticSearch": False, "enableInteractiveSearch": True},
+     False),
+    ("TorrentLeech (freeleech)", "Picker only",
+     {"enableRss": False, "enableAutomaticSearch": False, "enableInteractiveSearch": False},
+     True),
+]
 tl_user = (env.get("TORRENTLEECH_USERNAME") or "").strip()
 tl_pass = env.get("TORRENTLEECH_PASSWORD") or ""
-if not tl_user or not tl_pass or "changeme" in tl_user or "changeme" in tl_pass:
-    log("OK", f"prowlarr: {TL_NAME} account is still a placeholder - not added")
-else:
-    try:
-        profiles = req("GET", f"{PROWLARR}/api/v1/appprofile", PKEY) or []
-        prof = next((p for p in profiles if p.get("name") == TL_PROFILE), None)
-        if TL_PROFILE == "Standard" and prof is None:
-            raise ApiError(0, "no Standard sync profile")
-        if prof is None:
-            prof = req("POST", f"{PROWLARR}/api/v1/appprofile", PKEY,
-                       dict(TL_PROFILE_FLAGS, name=TL_PROFILE, minimumSeeders=1))
-            change(f"prowlarr: added the {TL_PROFILE!r} sync profile "
-                   f"(RSS and automatic search off)")
-        elif TL_PROFILE != "Standard" and any(
-                prof.get(k) != v for k, v in TL_PROFILE_FLAGS.items()):
-            req("PUT", f"{PROWLARR}/api/v1/appprofile/{prof['id']}", PKEY,
-                dict(prof, **TL_PROFILE_FLAGS))
-            change(f"prowlarr: {TL_PROFILE!r} sync profile reset to "
-                   f"interactive search only")
 
-        indexers = req("GET", f"{PROWLARR}/api/v1/indexer", PKEY) or []
-        have = next((i for i in indexers if i.get("name") == TL_NAME), None)
-        if have is None:
-            tmpl = next(i for i in req("GET", f"{PROWLARR}/api/v1/indexer/schema", PKEY)
-                        if i.get("name") == TL_NAME)
-            for f in tmpl.get("fields", []):
-                if f.get("name") == "username":
-                    f["value"] = tl_user
-                elif f.get("name") == "password":
-                    f["value"] = tl_pass
-            tmpl.update({"name": TL_NAME, "enable": True, "priority": 25,
-                         "tags": [], "appProfileId": prof["id"]})
-            try:
-                req("POST", f"{PROWLARR}/api/v1/indexer", PKEY, tmpl, timeout=120)
-                change(f"prowlarr: added the {TL_NAME} indexer on the "
-                       f"{TL_PROFILE!r} sync profile")
-            except ApiError as e:
-                log("WARN", f"prowlarr: refused {TL_NAME} ({e.code}) - check the "
-                            f"account (an account with 2FA also needs "
-                            f"TorrentLeech's alternative 2FA token, which this "
-                            f"does not set); the next media-init run retries")
-        elif have.get("appProfileId") != prof["id"]:
-            req("PUT", f"{PROWLARR}/api/v1/indexer/{have['id']}?forceSave=true",
-                PKEY, dict(have, appProfileId=prof["id"]), timeout=120)
-            change(f"prowlarr: {TL_NAME} moved to the {TL_PROFILE!r} sync profile")
-        else:
-            log("OK", f"prowlarr: {TL_NAME} indexer present on {TL_PROFILE!r}")
-    except (ApiError, StopIteration) as e:
-        log("WARN", f"prowlarr: could not reconcile {TL_NAME} ({e!r}) - the next "
-                    f"media-init run retries")
+
+def tl_indexer(name, profile_name, flags, freeleech):
+    profiles = req("GET", f"{PROWLARR}/api/v1/appprofile", PKEY) or []
+    prof = next((p for p in profiles if p.get("name") == profile_name), None)
+    if profile_name == "Standard" and prof is None:
+        raise ApiError(0, "no Standard sync profile")
+    if prof is None:
+        prof = req("POST", f"{PROWLARR}/api/v1/appprofile", PKEY,
+                   dict(flags, name=profile_name, minimumSeeders=1))
+        change(f"prowlarr: added the {profile_name!r} sync profile ({flags})")
+    elif profile_name != "Standard" and any(prof.get(k) != v for k, v in flags.items()):
+        req("PUT", f"{PROWLARR}/api/v1/appprofile/{prof['id']}", PKEY, dict(prof, **flags))
+        change(f"prowlarr: {profile_name!r} sync profile reset to {flags}")
+
+    indexers = req("GET", f"{PROWLARR}/api/v1/indexer", PKEY) or []
+    have = next((i for i in indexers if i.get("name") == name), None)
+    if have is None:
+        tmpl = next(i for i in req("GET", f"{PROWLARR}/api/v1/indexer/schema", PKEY)
+                    if i.get("name") == "TorrentLeech")
+        for f in tmpl.get("fields", []):
+            if f.get("name") == "username":
+                f["value"] = tl_user
+            elif f.get("name") == "password":
+                f["value"] = tl_pass
+            elif f.get("name") == "freeleech":
+                f["value"] = freeleech
+        tmpl.update({"name": name, "enable": True, "priority": 25,
+                     "tags": [], "appProfileId": prof["id"]})
+        try:
+            req("POST", f"{PROWLARR}/api/v1/indexer", PKEY, tmpl, timeout=120)
+            change(f"prowlarr: added the {name} indexer on the {profile_name!r} "
+                   f"sync profile (freeleech only: {freeleech})")
+        except ApiError as e:
+            log("WARN", f"prowlarr: refused {name} ({e.code}) - check the account "
+                        f"(an account with 2FA also needs TorrentLeech's "
+                        f"alternative 2FA token, which this does not set); the "
+                        f"next media-init run retries")
+        return
+    fl = next((f.get("value") for f in have.get("fields", []) if f.get("name") == "freeleech"), None)
+    if have.get("appProfileId") != prof["id"] or bool(fl) != freeleech:
+        for f in have.get("fields", []):
+            if f.get("name") == "freeleech":
+                f["value"] = freeleech
+        req("PUT", f"{PROWLARR}/api/v1/indexer/{have['id']}?forceSave=true",
+            PKEY, dict(have, appProfileId=prof["id"]), timeout=120)
+        change(f"prowlarr: {name} reset to the {profile_name!r} sync profile, "
+               f"freeleech only: {freeleech}")
+    else:
+        log("OK", f"prowlarr: {name} indexer present on {profile_name!r}")
+
+
+if not tl_user or not tl_pass or "changeme" in tl_user or "changeme" in tl_pass:
+    log("OK", "prowlarr: TorrentLeech account is still a placeholder - not added")
+else:
+    for spec in TL_INDEXERS:
+        try:
+            tl_indexer(*spec)
+        except (ApiError, StopIteration) as e:
+            log("WARN", f"prowlarr: could not reconcile {spec[0]} ({e!r}) - the next "
+                        f"media-init run retries")
 
 # ---------------------------------------------------------------------------
 # Profilarr: Dictionarry database link (best-effort, see header contract)

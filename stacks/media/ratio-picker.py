@@ -70,7 +70,10 @@ def env_num(name, default, cast=float):
 PROWLARR = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
 PROWLARR_KEY = os.environ["PROWLARR_API_KEY"]
 NTFY_URL = os.environ.get("NTFY_URL", "http://ntfy/media")
-INDEXER = os.environ.get("RATIO_INDEXER", "TorrentLeech")
+# The freeleech-only copy media-init adds (every result a candidate), else the
+# full listing. Each result's freeleech flag is still checked.
+INDEXERS = [i.strip() for i in os.environ.get(
+    "RATIO_INDEXERS", "TorrentLeech (freeleech),TorrentLeech").split(",") if i.strip()]
 
 DRY_RUN = env_bool("RATIO_DRY_RUN", True)
 INTERVAL = env_num("RATIO_INTERVAL_MINUTES", 20) * 60
@@ -473,7 +476,7 @@ def multipart(fields, file):
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
 
-def pick(targets, indexer_id):
+def pick(targets, indexer_id, indexer_name):
     room = {}
     for t in targets:
         mine = t.mine()
@@ -491,7 +494,7 @@ def pick(targets, indexer_id):
 
     results = search(indexer_id)
     if not results:
-        log("WARN", f"{INDEXER} returned no releases")
+        log("WARN", f"{indexer_name} returned no releases")
         return
     newest = max(parse_date(r["publishDate"]) for r in results)
     loosest = {"max_size": max(t.max_size for t in open_targets),
@@ -506,7 +509,7 @@ def pick(targets, indexer_id):
         else:
             ok.append(r)
     ok.sort(key=lambda r: (score(r, newest), r.get("leechers") or 0), reverse=True)
-    log("OK", f"{len(results)} releases, {len(ok)} eligible; rejected: "
+    log("OK", f"{indexer_name}: {len(results)} releases, {len(ok)} eligible; rejected: "
               + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
 
     have = {x["hash"] for t in targets for x in t.torrents}
@@ -589,12 +592,12 @@ def run_once(targets):
         return
     if not live:
         raise RuntimeError("no target reachable")
-    indexers = prowlarr("/api/v1/indexer")
-    idx = next((i for i in indexers if i.get("name") == INDEXER), None)
-    if idx is None or not idx.get("enable"):
-        log("WARN", f"Prowlarr has no enabled {INDEXER!r} indexer - nothing to pick from")
+    indexers = {i.get("name"): i for i in prowlarr("/api/v1/indexer") if i.get("enable")}
+    name = next((n for n in INDEXERS if n in indexers), None)
+    if name is None:
+        log("WARN", f"Prowlarr has none of {INDEXERS} enabled - nothing to pick from")
         return
-    pick(live, idx["id"])
+    pick(live, indexers[name]["id"], name)
 
 
 def main():
