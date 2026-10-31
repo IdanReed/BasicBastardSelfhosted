@@ -744,6 +744,54 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # TorrentLeech ratio building: fresh, in-demand freeleech releases into
+  # qBittorrent's `ratio` category, seeded forever. Freeleech-only, Movies/TV
+  # only and private-flag-only are hard rules in the script; every torrent it
+  # adds is checked for DHT/PeX/LSD disabled, and a failure stops the torrent
+  # and halts the picker. The limits below are the tunables — start small,
+  # raise once its logs show torrents verified and seeding. See
+  # ratio-picker.py.
+  ratio-picker:
+    image: python:3.13-alpine
+    container_name: media_ratio_picker
+    entrypoint: ['python3', '-u', '/app/ratio-picker.py']
+    depends_on:
+      # Not gluetun: a down tunnel just fails passes (logged, retried).
+      prowlarr:
+        condition: service_healthy
+    environment:
+      # Only the three secrets it uses, not the stack env.
+      - PROWLARR_API_KEY=${PROWLARR__AUTH__APIKEY:-}
+      - QBIT_WEBUI_USER=${QBIT_WEBUI_USER:-}
+      - QBIT_WEBUI_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
+      - NTFY_URL=http://ntfy/media
+      - RATIO_DRY_RUN=false
+      - RATIO_INTERVAL_MINUTES=20
+      - RATIO_MAX_ADDS_PER_RUN=1
+      - RATIO_MAX_ACTIVE_DOWNLOADS=1
+      - RATIO_MAX_TOTAL_GB=25
+      - RATIO_MIN_TORRENT_GB=0.3
+      - RATIO_MAX_TORRENT_GB=15
+      - RATIO_MIN_LEECHERS=5
+      - RATIO_MIN_SEEDERS=1
+      - RATIO_MIN_DEMAND=1.0
+      - RATIO_MAX_AGE_HOURS=6
+    volumes:
+      - ./ratio-picker.py:/app/ratio-picker.py:ro
+    networks:
+      # Prowlarr and qBittorrent (gluetun:8080) on the stack network; ntfy on
+      # homelab.
+      - default
+      - homelab
+    healthcheck:
+      # The loop touches its heartbeat at the start of every pass.
+      test: ['CMD-SHELL', 'test -n "$$(find /tmp/ratio-picker-alive -mmin -45 2>/dev/null)"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+
   # Reconciler
   #
   # Idempotent oneshot; see media-init.sh for what it reconciles. python-alpine

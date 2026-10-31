@@ -410,12 +410,13 @@ config_files = [
   { path = "media-init.sh", services = ["media-init"], requires = "Restart" },
   { path = "probe-downloads.sh", services = ["media-probe"], requires = "Restart" },
   { path = "quarantine.sh", services = ["clamav-scanner", "media-probe"], requires = "Restart" },
+  { path = "ratio-picker.py", services = ["ratio-picker"], requires = "Restart" },
   { path = "scan-downloads.sh", services = ["clamav-scanner"], requires = "Restart" },
   { path = "seerr-bootstrap.sh", services = ["seerr-bootstrap"], requires = "Restart" },
   { path = "seerr-init.sh", services = ["seerr-init"], requires = "Restart" },
   { path = "seerr-settings.json", services = ["seerr-init"], requires = "Restart" },
 ]
-post_deploy = { command = "docker compose -p media restart clamav-scanner media-probe" }
+post_deploy = { command = "docker compose -p media restart clamav-scanner media-probe ratio-picker" }
 
 [[stack]]
 name = "notes-sync"
