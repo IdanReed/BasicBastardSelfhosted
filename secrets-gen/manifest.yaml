@@ -689,6 +689,12 @@ secrets:
     targets:
       - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_USERNAME }
       - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_PASSWORD }
+  - name: media/torrentleech-irc
+    class: pull
+    note: "autobrr's TorrentLeech IRC racing: the RSS key from the profile's RSS feed URL, and the bot nick's NickServ password (empty when the nick is not registered)"
+    targets:
+      - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_RSS_KEY }
+      - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_NICKSERV_PASSWORD }
   - name: media/seedbox
     class: pull
     note: "a rented seedbox's swizzin login (also its qBittorrent's); the ratio picker uses it once both are real"
