@@ -789,11 +789,11 @@ services:
       - SEEDBOX_MIN_DEMAND=0.8
       - SEEDBOX_MAX_AGE_HOURS=8
       - SEEDBOX_MAX_ADDS_PER_RUN=4
-      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=4
+      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=3
       # Its shared disk queues hundreds of jobs when it writes several
       # full-speed downloads, and uploads starve for reads: cap the download
       # rate and give qBittorrent more disk threads.
-      - SEEDBOX_DL_LIMIT_MIB=40
+      - SEEDBOX_DL_LIMIT_MIB=20
       - SEEDBOX_ASYNC_IO_THREADS=8
       - SEEDBOX_MAX_TOTAL_GB=1400
       - SEEDBOX_MAX_TORRENT_GB=120
