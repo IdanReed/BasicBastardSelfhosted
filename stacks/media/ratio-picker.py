@@ -28,7 +28,9 @@ Every RATIO_INTERVAL_MINUTES:
      Hard rules, not configurable: freeleech only (downloads count zero),
      Movies/TV only, the .torrent's private flag. Shared tunables: age relative
      to the feed's newest release (TorrentLeech's clock runs ahead of ours),
-     leechers, seeders, demand (leechers per seeder), smallest size.
+     leechers, seeders, demand (leechers per seeder), smallest size; the
+     age, leecher and demand floors are per target, so the seedbox can race
+     only the freshest while home also collects the long tail.
 
 On home the picker never removes a torrent and sets no ratio or time limit;
 on the seedbox it removes only torrents at or past 1:1. Neither can produce a
@@ -70,10 +72,7 @@ INDEXER = os.environ.get("RATIO_INDEXER", "TorrentLeech")
 DRY_RUN = env_bool("RATIO_DRY_RUN", True)
 INTERVAL = env_num("RATIO_INTERVAL_MINUTES", 20) * 60
 MIN_SIZE = env_num("RATIO_MIN_TORRENT_GB", 0.3) * 1e9
-MIN_LEECHERS = env_num("RATIO_MIN_LEECHERS", 5, int)
 MIN_SEEDERS = env_num("RATIO_MIN_SEEDERS", 1, int)
-MIN_DEMAND = env_num("RATIO_MIN_DEMAND", 1.0)
-MAX_AGE_H = env_num("RATIO_MAX_AGE_HOURS", 6)
 ROTATE_MIN_RATIO = 1.0   # TorrentLeech's per-torrent minimum; not configurable
 SEEDBOX_EXPIRES = os.environ.get("SEEDBOX_EXPIRES", "").strip()
 
@@ -117,8 +116,10 @@ def placeholder(v):
 # Prowlarr
 # ---------------------------------------------------------------------------
 def prowlarr(path, raw=False, timeout=120, tries=3):
-    """GET from Prowlarr, retried: it answers 400 when a search hit its own
-    SQLite lock ("database is locked"), which clears in seconds."""
+    """GET from Prowlarr, retried: a search that hit Prowlarr's own SQLite lock
+    ("database is locked") fails with 400, and Prowlarr then benches the
+    indexer for a minute ("all selected indexers being unavailable") — so that
+    case waits the backoff out."""
     shown = path.split("?")[0]
     for attempt in range(1, tries + 1):
         req = urllib.request.Request(PROWLARR + path, headers={"X-Api-Key": PROWLARR_KEY})
@@ -132,9 +133,10 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
                 detail = e.read().decode(errors="replace")[:200].replace("\n", " ")
             if attempt == tries:
                 raise RuntimeError(f"Prowlarr {shown}: {e} {detail}".strip()) from None
-            log("WARN", f"Prowlarr {shown} failed ({e} {detail}".strip()
-                        + f") - retry {attempt}/{tries - 1} in 15s")
-            time.sleep(15)
+            wait = 70 if "unavailable" in detail else 15
+            log("WARN", f"Prowlarr {shown} failed ({e} {detail[:90]}".strip()
+                        + f") - retry {attempt}/{tries - 1} in {wait}s")
+            time.sleep(wait)
 
 
 # ---------------------------------------------------------------------------
@@ -143,12 +145,13 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
 class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, max_total_gb, max_size_gb, max_adds,
-                 rotate=False):
+                 min_leechers, min_demand, max_age_h, rotate=False):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.max_active, self.max_adds = max_active, max_adds
         self.max_total, self.max_size = max_total_gb * 1e9, max_size_gb * 1e9
+        self.min_leechers, self.min_demand, self.max_age_h = min_leechers, min_demand, max_age_h
         self.headers = {"Referer": self.url}
         if basic_auth:
             token = base64.b64encode(f"{user}:{password}".encode()).decode()
@@ -208,7 +211,10 @@ def targets_from_env():
             max_active=env_num("SEEDBOX_MAX_ACTIVE_DOWNLOADS", 3, int),
             max_total_gb=env_num("SEEDBOX_MAX_TOTAL_GB", 1400),
             max_size_gb=env_num("SEEDBOX_MAX_TORRENT_GB", 100),
-            max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int)))
+            max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int),
+            min_leechers=env_num("SEEDBOX_MIN_LEECHERS", 5, int),
+            min_demand=env_num("SEEDBOX_MIN_DEMAND", 0.8),
+            max_age_h=env_num("SEEDBOX_MAX_AGE_HOURS", 8)))
     else:
         log("OK", "seedbox target off (no SEEDBOX_QBIT_URL, or its login is a placeholder)")
     out.append(Target(
@@ -218,7 +224,10 @@ def targets_from_env():
         max_active=env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 1, int),
         max_total_gb=env_num("RATIO_MAX_TOTAL_GB", 60),
         max_size_gb=env_num("RATIO_MAX_TORRENT_GB", 40),
-        max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int)))
+        max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int),
+        min_leechers=env_num("RATIO_MIN_LEECHERS", 5, int),
+        min_demand=env_num("RATIO_MIN_DEMAND", 1.0),
+        max_age_h=env_num("RATIO_MAX_AGE_HOURS", 6)))
     return out
 
 
@@ -367,26 +376,30 @@ def demand(r):
 def score(r, newest):
     """Demand, discounted by age: a release's upload happens in its first hours,
     while seeders are scarce, so a fresher one beats a busier but older one."""
-    age_h = (newest - parse_date(r["publishDate"])).total_seconds() / 3600
-    return demand(r) / (1 + age_h / 2)
+    return demand(r) / (1 + age_h(r, newest) / 2)
 
 
-def eligible(r, newest, max_size):
-    """None when a release qualifies, else the reason it does not."""
+def age_h(r, newest):
+    return (newest - parse_date(r["publishDate"])).total_seconds() / 3600
+
+
+def eligible(r, newest, loosest):
+    """None when a release qualifies for at least one target (`loosest` holds
+    the most permissive floors across them), else the reason it does not."""
     if "freeleech" not in (r.get("indexerFlags") or []):
         return "not freeleech"
     cats = [c.get("id", 0) for c in r.get("categories") or []]
     if not any(lo <= c <= hi for c in cats for lo, hi in ALLOWED_CATS):
         return "not Movies/TV"
-    if not MIN_SIZE <= r["size"] <= max_size:
+    if not MIN_SIZE <= r["size"] <= loosest["max_size"]:
         return "size"
-    if (newest - parse_date(r["publishDate"])).total_seconds() / 3600 > MAX_AGE_H:
+    if age_h(r, newest) > loosest["max_age_h"]:
         return "too old"
-    if (r.get("leechers") or 0) < MIN_LEECHERS:
+    if (r.get("leechers") or 0) < loosest["min_leechers"]:
         return "too few leechers"
     if (r.get("seeders") or 0) < MIN_SEEDERS:
         return "no seeder yet"
-    if demand(r) < MIN_DEMAND:
+    if demand(r) < loosest["min_demand"]:
         return "low demand"
     return None
 
@@ -469,10 +482,13 @@ def pick(targets, indexer_id):
         log("WARN", f"{INDEXER} returned no releases")
         return
     newest = max(parse_date(r["publishDate"]) for r in results)
-    biggest = max(t.max_size for t in open_targets)
+    loosest = {"max_size": max(t.max_size for t in open_targets),
+               "max_age_h": max(t.max_age_h for t in open_targets),
+               "min_leechers": min(t.min_leechers for t in open_targets),
+               "min_demand": min(t.min_demand for t in open_targets)}
     reasons, ok = {}, []
     for r in results:
-        why = eligible(r, newest, biggest)
+        why = eligible(r, newest, loosest)
         if why:
             reasons[why] = reasons.get(why, 0) + 1
         else:
@@ -490,6 +506,8 @@ def pick(targets, indexer_id):
         def fits(t, budget=True):
             slot = room[t.name]
             return (slot["added"] < t.max_adds and r["size"] <= t.max_size
+                    and demand(r) >= t.min_demand and age_h(r, newest) <= t.max_age_h
+                    and (r.get("leechers") or 0) >= t.min_leechers
                     and slot["active"] + slot["added"] < t.max_active
                     and (not budget or slot["used"] + r["size"] <= t.max_total))
         dest = next((t for t in open_targets if fits(t)), None)
@@ -571,10 +589,11 @@ def main():
     targets = targets_from_env()
     log("OK", f"start: dry_run={DRY_RUN} interval={INTERVAL / 60:.0f}m "
               f"seedbox_expires={SEEDBOX_EXPIRES or 'unset'} min_size={gb(MIN_SIZE)} "
-              f"min_leechers={MIN_LEECHERS} min_seeders={MIN_SEEDERS} min_demand={MIN_DEMAND} "
-              f"max_age={MAX_AGE_H}h; targets: "
+              f"min_seeders={MIN_SEEDERS}; targets: "
               + "; ".join(f"{t.name} (max_active={t.max_active} max_adds={t.max_adds} "
-                          f"budget={gb(t.max_total)} max_size={gb(t.max_size)}"
+                          f"budget={gb(t.max_total)} max_size={gb(t.max_size)} "
+                          f"min_leechers={t.min_leechers} min_demand={t.min_demand} "
+                          f"max_age={t.max_age_h}h"
                           f"{' rotating' if t.rotate else ''})" for t in targets))
     failures = 0
     while True:

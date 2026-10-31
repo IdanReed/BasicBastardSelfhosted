@@ -768,11 +768,12 @@ services:
       - RATIO_INTERVAL_MINUTES=5
       # Shared filters.
       - RATIO_MIN_TORRENT_GB=0.3
-      - RATIO_MIN_LEECHERS=5
       - RATIO_MIN_SEEDERS=1
-      - RATIO_MIN_DEMAND=0.8
-      - RATIO_MAX_AGE_HOURS=8
-      # home: this stack's qBittorrent.
+      # home: this stack's qBittorrent. Disk and bandwidth are plentiful and it
+      # seeds forever, so it also collects the long tail.
+      - RATIO_MIN_LEECHERS=3
+      - RATIO_MIN_DEMAND=0.3
+      - RATIO_MAX_AGE_HOURS=48
       - RATIO_MAX_ADDS_PER_RUN=3
       - RATIO_MAX_ACTIVE_DOWNLOADS=6
       - RATIO_MAX_TOTAL_GB=2000
@@ -784,6 +785,9 @@ services:
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
+      - SEEDBOX_MIN_LEECHERS=5
+      - SEEDBOX_MIN_DEMAND=0.8
+      - SEEDBOX_MAX_AGE_HOURS=8
       - SEEDBOX_MAX_ADDS_PER_RUN=4
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=8
       - SEEDBOX_MAX_TOTAL_GB=1400
