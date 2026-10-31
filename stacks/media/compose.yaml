@@ -765,25 +765,27 @@ services:
       - QBIT_WEBUI_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
       - NTFY_URL=http://ntfy/media
       - RATIO_DRY_RUN=false
-      - RATIO_INTERVAL_MINUTES=10
+      - RATIO_INTERVAL_MINUTES=5
       # Shared filters.
       - RATIO_MIN_TORRENT_GB=0.3
       - RATIO_MIN_LEECHERS=5
       - RATIO_MIN_SEEDERS=1
-      - RATIO_MIN_DEMAND=1.0
-      - RATIO_MAX_AGE_HOURS=6
+      - RATIO_MIN_DEMAND=0.8
+      - RATIO_MAX_AGE_HOURS=8
       # home: this stack's qBittorrent.
-      - RATIO_MAX_ADDS_PER_RUN=2
-      - RATIO_MAX_ACTIVE_DOWNLOADS=4
-      - RATIO_MAX_TOTAL_GB=500
-      - RATIO_MAX_TORRENT_GB=60
-      # seedbox: picked first. Its 5 TB/month traffic allowance is raced
-      # through on purpose; past it the host throttles the box until the reset.
+      - RATIO_MAX_ADDS_PER_RUN=3
+      - RATIO_MAX_ACTIVE_DOWNLOADS=6
+      - RATIO_MAX_TOTAL_GB=2000
+      - RATIO_MAX_TORRENT_GB=100
+      # seedbox: picked first, and rotates (see ratio-picker.py). Its 5 TB/month
+      # traffic allowance is raced through on purpose; past it the host
+      # throttles the box until the reset. Set SEEDBOX_EXPIRES to the rental's
+      # end date for a five-day warning about torrents still under 1:1.
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
-      - SEEDBOX_MAX_ADDS_PER_RUN=2
-      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=3
+      - SEEDBOX_MAX_ADDS_PER_RUN=4
+      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=8
       - SEEDBOX_MAX_TOTAL_GB=1400
       - SEEDBOX_MAX_TORRENT_GB=120
     volumes:

@@ -330,8 +330,8 @@ else:
 #
 # Everything seeds indefinitely: no ratio or seeding-time limit, upload and
 # torrent slots high enough that no finished torrent waits queued, and a
-# global upload cap (80 MiB/s, about two thirds of the 1 Gbps line, leaving
-# headroom: nothing shapes the WAN) as the only brake.
+# global upload cap (100 MiB/s, about 90% of the line's measured 926 Mbit/s
+# upload, so a full uplink still leaves room) as the only brake.
 # Radarr's "remove completed" never fires while nothing stops seeding.
 QBIT_LIMITS = {
     "max_active_downloads": 100,
@@ -341,7 +341,7 @@ QBIT_LIMITS = {
     "max_connec": 2000,
     "connection_speed": 100,
     "dont_count_slow_torrents": True,
-    "up_limit": 80 * 1024 * 1024,
+    "up_limit": 100 * 1024 * 1024,
     "max_ratio_enabled": False,
     "max_seeding_time_enabled": False,
     "max_inactive_seeding_time_enabled": False,
