@@ -1,32 +1,38 @@
 #!/usr/bin/env python3
 """ratio-picker — builds TorrentLeech ratio from fresh, in-demand freeleech
-releases, and seeds them forever.
+releases, and seeds them forever, on one or two qBittorrents.
+
+Clients ("targets"), in priority order:
+  seedbox  a rented seedbox's qBittorrent behind swizzin's basic auth
+           (SEEDBOX_QBIT_URL + SEEDBOX_USERNAME/PASSWORD; off while either
+           credential is a changeme placeholder). Serves only TorrentLeech, so
+           the picker also holds DHT, PeX and LSD off for the whole client.
+  home     this stack's qBittorrent (gluetun:8080), saving under
+           /data/downloads/ratio: no arr imports it, probe-downloads skips it,
+           ClamAV still scans it. DHT/PeX/LSD stay on here for the public path;
+           its private torrents ignore them.
 
 Every RATIO_INTERVAL_MINUTES:
-  1. Verifies every torrent it added: the .torrent's private flag, and qBittorrent
-     reporting DHT, PeX and LSD disabled for it (status 0). Any failure stops
-     that torrent, alerts ntfy and HALTS all further picking until restarted —
-     TorrentLeech bans clients that leak private torrents to DHT/PeX/LSD.
-  2. Logs a STATS line: the picker's torrents (count, size, uploaded, ratio,
-     upload rate), and every TorrentLeech torrent's totals, including ones an
-     arr grabbed by hand.
-  3. Picks. Hard rules, never configurable: freeleech only (downloads count
-     zero), Movies/TV categories only, the .torrent must carry the private flag.
-     Tunables: age relative to the feed's newest release (TorrentLeech's clock
-     runs ahead of ours, so absolute ages are useless), leechers, demand
-     (leechers per seeder), size, a total size budget, and how many of its
-     torrents may download at once.
+  1. Verifies every torrent it added, on every target: qBittorrent must report
+     it private with DHT, PeX and LSD disabled (status 0). A failure stops that
+     torrent, alerts ntfy and HALTS all picking until restarted — TorrentLeech
+     bans clients that leak private torrents.
+  2. Logs a STATS line per target, and the TorrentLeech totals.
+  3. Searches TorrentLeech's newest Movies and TV pages once, through Prowlarr,
+     and hands each pick to the first target with room (its own active-download
+     cap, size budget and largest torrent), never one either target already has.
+     Hard rules, not configurable: freeleech only (downloads count zero),
+     Movies/TV only, the .torrent's private flag. Shared tunables: age relative
+     to the feed's newest release (TorrentLeech's clock runs ahead of ours),
+     leechers, seeders, demand (leechers per seeder), smallest size.
 
-Torrents go to qBittorrent's `ratio` category, saved under
-/data/downloads/ratio: no arr imports them, probe-downloads skips them, ClamAV
-still scans them. The picker never removes a torrent: seeding has no ratio or
-time limit (media-init's QBIT_LIMITS), which rules out a hit-and-run.
-
-RATIO_DRY_RUN=true logs every decision and adds nothing. Logs are one line per
-event, `ratio-picker: LEVEL: ...`, LEVEL in OK, PICK, ADD, SKIP, STATS, WARN,
-ALERT. Stdlib only.
+The picker never removes a torrent and sets no ratio or time limit, which rules
+out a hit-and-run. RATIO_DRY_RUN=true logs every decision and adds nothing.
+Logs are one line per event, `ratio-picker: LEVEL: [target] ...`, LEVEL in OK,
+PICK, ADD, SKIP, STATS, WARN, ALERT. Stdlib only.
 """
 
+import base64
 import hashlib
 import http.cookiejar
 import json
@@ -51,26 +57,18 @@ def env_num(name, default, cast=float):
 
 PROWLARR = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
 PROWLARR_KEY = os.environ["PROWLARR_API_KEY"]
-QBIT = os.environ.get("QBIT_URL", "http://gluetun:8080").rstrip("/")
-QBIT_USER = os.environ["QBIT_WEBUI_USER"]
-QBIT_PASS = os.environ["QBIT_WEBUI_PASSWORD"]
 NTFY_URL = os.environ.get("NTFY_URL", "http://ntfy/media")
 INDEXER = os.environ.get("RATIO_INDEXER", "TorrentLeech")
 
 DRY_RUN = env_bool("RATIO_DRY_RUN", True)
 INTERVAL = env_num("RATIO_INTERVAL_MINUTES", 20) * 60
-MAX_ADDS = env_num("RATIO_MAX_ADDS_PER_RUN", 1, int)
-MAX_ACTIVE = env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 2, int)
-MAX_TOTAL = env_num("RATIO_MAX_TOTAL_GB", 60) * 1e9
 MIN_SIZE = env_num("RATIO_MIN_TORRENT_GB", 0.3) * 1e9
-MAX_SIZE = env_num("RATIO_MAX_TORRENT_GB", 20) * 1e9
 MIN_LEECHERS = env_num("RATIO_MIN_LEECHERS", 5, int)
 MIN_SEEDERS = env_num("RATIO_MIN_SEEDERS", 1, int)
 MIN_DEMAND = env_num("RATIO_MIN_DEMAND", 1.0)
 MAX_AGE_H = env_num("RATIO_MAX_AGE_HOURS", 6)
 
 CATEGORY = "ratio"
-SAVE_PATH = "/data/downloads/ratio"
 TAG = "ratio-picker"
 # Newznab: 2000-2999 Movies, 5000-5999 TV. Indexer-specific ids (100000+) are
 # ignored; every TorrentLeech release also carries a standard one.
@@ -102,8 +100,12 @@ def gb(n):
     return f"{n / 1e9:.1f} GB"
 
 
+def placeholder(v):
+    return not v or "changeme" in v
+
+
 # ---------------------------------------------------------------------------
-# HTTP clients
+# Prowlarr
 # ---------------------------------------------------------------------------
 def prowlarr(path, raw=False, timeout=120, tries=3):
     """GET from Prowlarr, retried: it answers 400 when a search hit its own
@@ -126,30 +128,47 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
             time.sleep(15)
 
 
-class Qbit:
-    def __init__(self):
+# ---------------------------------------------------------------------------
+# qBittorrent targets
+# ---------------------------------------------------------------------------
+class Target:
+    def __init__(self, name, url, user, password, *, basic_auth, save_path,
+                 private_only, max_active, max_total_gb, max_size_gb, max_adds):
+        self.name, self.url = name, url.rstrip("/")
+        self.user, self.password = user, password
+        self.save_path, self.private_only = save_path, private_only
+        self.max_active, self.max_adds = max_active, max_adds
+        self.max_total, self.max_size = max_total_gb * 1e9, max_size_gb * 1e9
+        self.headers = {"Referer": self.url}
+        if basic_auth:
+            token = base64.b64encode(f"{user}:{password}".encode()).decode()
+            self.headers["Authorization"] = f"Basic {token}"
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.torrents = []
+
+    def log(self, level, msg):
+        log(level, f"[{self.name}] {msg}")
 
     def login(self):
         # Success is a session cookie — SID before 5.x, QBT_SID_<port> since,
-        # with an empty 204 body; a wrong password is a 200 saying "Fails.".
-        data = urllib.parse.urlencode({"username": QBIT_USER, "password": QBIT_PASS}).encode()
-        req = urllib.request.Request(f"{QBIT}/api/v2/auth/login", data=data,
-                                     headers={"Referer": QBIT})
+        # with "Ok." or an empty 204 body; a wrong password is a 200 "Fails.".
+        data = urllib.parse.urlencode({"username": self.user, "password": self.password}).encode()
+        req = urllib.request.Request(f"{self.url}/api/v2/auth/login", data=data,
+                                     headers=self.headers)
         with self.opener.open(req, timeout=30) as r:
             body = r.read().strip()
         if body == b"Fails." or not any("SID" in c.name for c in self.jar):
-            raise RuntimeError(f"qBittorrent refused the WebUI login ({body[:40]!r})")
+            raise RuntimeError(f"{self.name}: qBittorrent refused the WebUI login ({body[:40]!r})")
 
     def call(self, path, data=None, content_type=None, retry=True):
-        headers = {"Referer": QBIT}
+        headers = dict(self.headers)
         payload = data
         if content_type:
             headers["Content-Type"] = content_type
         elif data is not None:
             payload = urllib.parse.urlencode(data).encode()
-        req = urllib.request.Request(f"{QBIT}/api/v2/{path}", data=payload, headers=headers)
+        req = urllib.request.Request(f"{self.url}/api/v2/{path}", data=payload, headers=headers)
         try:
             with self.opener.open(req, timeout=60) as r:
                 body = r.read()
@@ -162,6 +181,35 @@ class Qbit:
             return json.loads(body)
         except ValueError:
             return body.decode(errors="replace").strip()
+
+    def mine(self):
+        return [t for t in self.torrents if TAG in (t.get("tags") or "").split(", ")]
+
+
+def targets_from_env():
+    out = []
+    sb_url = os.environ.get("SEEDBOX_QBIT_URL", "").strip()
+    sb_user = os.environ.get("SEEDBOX_USERNAME", "").strip()
+    sb_pass = os.environ.get("SEEDBOX_PASSWORD", "")
+    if sb_url and not placeholder(sb_user) and not placeholder(sb_pass):
+        out.append(Target(
+            "seedbox", sb_url, sb_user, sb_pass, basic_auth=True, save_path=None,
+            private_only=True,
+            max_active=env_num("SEEDBOX_MAX_ACTIVE_DOWNLOADS", 3, int),
+            max_total_gb=env_num("SEEDBOX_MAX_TOTAL_GB", 1400),
+            max_size_gb=env_num("SEEDBOX_MAX_TORRENT_GB", 100),
+            max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int)))
+    else:
+        log("OK", "seedbox target off (no SEEDBOX_QBIT_URL, or its login is a placeholder)")
+    out.append(Target(
+        "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
+        os.environ["QBIT_WEBUI_USER"], os.environ["QBIT_WEBUI_PASSWORD"],
+        basic_auth=False, save_path="/data/downloads/ratio", private_only=False,
+        max_active=env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 1, int),
+        max_total_gb=env_num("RATIO_MAX_TOTAL_GB", 60),
+        max_size_gb=env_num("RATIO_MAX_TORRENT_GB", 40),
+        max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int)))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -204,84 +252,110 @@ def torrent_facts(raw):
 
 
 # ---------------------------------------------------------------------------
-# One pass
+# Per-target upkeep
 # ---------------------------------------------------------------------------
-def ensure_category(qb):
-    cats = qb.call("torrents/categories")
+def prepare(t):
+    cats = t.call("torrents/categories")
     have = cats.get(CATEGORY) if isinstance(cats, dict) else None
+    path = t.save_path or ""
     if have is None:
-        qb.call("torrents/createCategory", {"category": CATEGORY, "savePath": SAVE_PATH})
-        log("OK", f"created qBittorrent category {CATEGORY!r} -> {SAVE_PATH}")
-    elif (have.get("savePath") or "").rstrip("/") != SAVE_PATH:
-        qb.call("torrents/editCategory", {"category": CATEGORY, "savePath": SAVE_PATH})
-        log("OK", f"repointed qBittorrent category {CATEGORY!r} -> {SAVE_PATH}")
+        t.call("torrents/createCategory", {"category": CATEGORY, "savePath": path})
+        t.log("OK", f"created category {CATEGORY!r} -> {path or 'the default save path'}")
+    elif t.save_path and (have.get("savePath") or "").rstrip("/") != t.save_path:
+        t.call("torrents/editCategory", {"category": CATEGORY, "savePath": path})
+        t.log("OK", f"repointed category {CATEGORY!r} -> {path}")
+    if t.private_only:
+        prefs = t.call("app/preferences")
+        want = {"dht": False, "pex": False, "lsd": False}
+        drift = {k: v for k, v in want.items() if prefs.get(k) != v}
+        if drift:
+            t.call("app/setPreferences", {"json": json.dumps(want)})
+            t.log("OK", f"turned {', '.join(drift)} off for the whole client "
+                        f"(it serves only private torrents)")
+    t.torrents = t.call("torrents/info")
 
 
-def verify(qb, t):
+def verify(t, tor):
     """True when qBittorrent treats the torrent as private with DHT, PeX and
     LSD disabled; None while it has not listed those three yet (a torrent
     seconds old) — checked again next time. Any other state stops the torrent
     and halts the picker."""
     global halted
-    props = qb.call(f"torrents/properties?hash={t['hash']}")
-    rows = qb.call(f"torrents/trackers?hash={t['hash']}")
+    props = t.call(f"torrents/properties?hash={tor['hash']}")
+    rows = t.call(f"torrents/trackers?hash={tor['hash']}")
     peers = {r["url"]: r["status"] for r in rows if r["url"].startswith("** [")}
     leaks = [u for u, s in peers.items() if s != 0]
-    private = bool(props.get("is_private", t.get("private")))
+    # is_private (properties) or private (info) where the client reports one;
+    # an older client that reports neither shows a private torrent by all
+    # three peer sources disabled.
+    if "is_private" in props:
+        private = bool(props["is_private"])
+    elif "private" in tor:
+        private = bool(tor["private"])
+    else:
+        private = len(peers) == 3 and not leaks
     real = [r for r in rows if not r["url"].startswith("** [")]
     tracker = "; ".join(f"status={r['status']} {r.get('msg') or ''}".strip() for r in real) or "none"
     if private and len(peers) == 3 and not leaks:
-        if t["hash"] not in verified:
-            log("OK", f"verified private: {t['name'][:70]} — DHT/PeX/LSD disabled; "
-                      f"tracker {tracker}")
-        verified.add(t["hash"])
+        if tor["hash"] not in verified:
+            t.log("OK", f"verified private: {tor['name'][:70]} — DHT/PeX/LSD disabled; "
+                        f"tracker {tracker}")
+        verified.add(tor["hash"])
         return True
     if private and not leaks:
-        log("OK", f"not yet verifiable: {t['name'][:70]} lists {sorted(peers) or 'no'} "
-                  f"peer sources so far - checked again next time")
+        t.log("OK", f"not yet verifiable: {tor['name'][:70]} lists {sorted(peers) or 'no'} "
+                    f"peer sources so far - checked again next time")
         return None
     try:
-        qb.call("torrents/stop", {"hashes": t["hash"]})
+        t.call("torrents/stop", {"hashes": tor["hash"]})
     except urllib.error.HTTPError:
-        qb.call("torrents/pause", {"hashes": t["hash"]})
-    halted = (f"{t['name'][:70]} is_private={private} peer sources={peers} — stopped; "
-              f"picker halted until restart")
+        t.call("torrents/pause", {"hashes": tor["hash"]})
+    halted = (f"[{t.name}] {tor['name'][:70]} is_private={private} peer sources={peers} — "
+              f"stopped; picker halted until restart")
     log("ALERT", halted)
     ntfy("ratio-picker HALTED", halted, priority="urgent")
     return False
 
 
-def stats(torrents):
-    mine = [t for t in torrents if TAG in (t.get("tags") or "").split(", ")]
-    tl = [t for t in torrents if "torrentleech" in (t.get("tracker") or "") or t in mine]
-    manual = [t for t in tl if t not in mine]
-    up = sum(t["uploaded"] for t in mine)
-    log("STATS", f"picker: {len(mine)} torrents, {gb(sum(t['size'] for t in mine))}, "
-                 f"{sum(t['state'] in DOWNLOADING for t in mine)} downloading, "
-                 f"uploaded {gb(up)}, upload {sum(t['upspeed'] for t in mine) / 1048576:.1f} MiB/s, "
-                 f"leechers {sum(t['num_leechs'] for t in mine)} | "
-                 f"all TorrentLeech: {len(tl)} torrents, up {gb(sum(t['uploaded'] for t in tl))}, "
-                 f"down {gb(sum(t['downloaded'] for t in tl))} "
-                 f"(of which non-picker, possibly counted: {gb(sum(t['downloaded'] for t in manual))})")
-    counted = sum(t["downloaded"] for t in manual)
-    total_up = sum(t["uploaded"] for t in tl)
+def stats(t):
+    mine = t.mine()
+    tl = [x for x in t.torrents if "torrentleech" in (x.get("tracker") or "") or x in mine]
+    manual = [x for x in tl if x not in mine]
+    t.log("STATS", f"picker: {len(mine)} torrents, {gb(sum(x['size'] for x in mine))} of "
+                   f"{gb(t.max_total)}, {sum(x['state'] in DOWNLOADING for x in mine)} downloading, "
+                   f"uploaded {gb(sum(x['uploaded'] for x in mine))}, "
+                   f"up {sum(x['upspeed'] for x in mine) / 1048576:.1f} MiB/s, "
+                   f"leechers {sum(x['num_leechs'] for x in mine)} | TorrentLeech overall: "
+                   f"up {gb(sum(x['uploaded'] for x in tl))}, down {gb(sum(x['downloaded'] for x in tl))} "
+                   f"(hand-grabbed, possibly counted: {gb(sum(x['downloaded'] for x in manual))})")
+    counted = sum(x["downloaded"] for x in manual)
+    total_up = sum(x["uploaded"] for x in tl)
     if counted > 6e9 and total_up / counted < 0.6:
-        log("WARN", f"hand-grabbed TorrentLeech downloads total {gb(counted)} against "
-                    f"{gb(total_up)} uploaded — near the site's 0.4 minimum ratio")
-    return mine
+        t.log("WARN", f"hand-grabbed TorrentLeech downloads total {gb(counted)} against "
+                      f"{gb(total_up)} uploaded — near the site's 0.4 minimum ratio")
 
 
-def eligible(r, newest):
+# ---------------------------------------------------------------------------
+# Picking
+# ---------------------------------------------------------------------------
+def parse_date(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def demand(r):
+    return (r.get("leechers") or 0) / ((r.get("seeders") or 0) + 1)
+
+
+def eligible(r, newest, max_size):
     """None when a release qualifies, else the reason it does not."""
     if "freeleech" not in (r.get("indexerFlags") or []):
         return "not freeleech"
     cats = [c.get("id", 0) for c in r.get("categories") or []]
     if not any(lo <= c <= hi for c in cats for lo, hi in ALLOWED_CATS):
         return "not Movies/TV"
-    if not MIN_SIZE <= r["size"] <= MAX_SIZE:
+    if not MIN_SIZE <= r["size"] <= max_size:
         return "size"
-    age_h = (newest - parse_date(r["publishDate"])).total_seconds() / 3600
-    if age_h > MAX_AGE_H:
+    if (newest - parse_date(r["publishDate"])).total_seconds() / 3600 > MAX_AGE_H:
         return "too old"
     if (r.get("leechers") or 0) < MIN_LEECHERS:
         return "too few leechers"
@@ -292,24 +366,7 @@ def eligible(r, newest):
     return None
 
 
-def demand(r):
-    return (r.get("leechers") or 0) / ((r.get("seeders") or 0) + 1)
-
-
-def parse_date(s):
-    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
-
-
-def pick(qb, mine, indexer_id):
-    active = sum(t["state"] in DOWNLOADING for t in mine)
-    used = sum(t["size"] for t in mine)
-    if active >= MAX_ACTIVE:
-        log("SKIP", f"{active} picker torrents still downloading (limit {MAX_ACTIVE}) - no pick")
-        return
-    if used >= MAX_TOTAL:
-        log("SKIP", f"budget full: {gb(used)} of {gb(MAX_TOTAL)} - no pick")
-        return
-
+def search(indexer_id):
     # The newest page per category: TorrentLeech's mixed "latest" page is one
     # page of every category, mostly not Movies/TV. Two queries a pass.
     results, guids = [], set()
@@ -319,68 +376,7 @@ def pick(qb, mine, indexer_id):
             if r["guid"] not in guids:
                 guids.add(r["guid"])
                 results.append(r)
-    if not results:
-        log("WARN", f"{INDEXER} returned no releases")
-        return
-    newest = max(parse_date(r["publishDate"]) for r in results)
-    reasons, ok = {}, []
-    for r in results:
-        why = eligible(r, newest)
-        if why:
-            reasons[why] = reasons.get(why, 0) + 1
-        else:
-            ok.append(r)
-    ok.sort(key=lambda r: (demand(r), r.get("leechers") or 0), reverse=True)
-    log("OK", f"{len(results)} releases, {len(ok)} eligible; rejected: "
-              + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
-
-    hashes = {t["hash"] for t in qb.call("torrents/info")}
-    added, new = 0, []
-    for r in ok:
-        if added >= MAX_ADDS or active + added >= MAX_ACTIVE:
-            break
-        if used + r["size"] > MAX_TOTAL:
-            log("SKIP", f"{r['title'][:70]} would exceed the {gb(MAX_TOTAL)} budget")
-            continue
-        desc = (f"{r['title'][:70]} — {gb(r['size'])}, S={r.get('seeders')} "
-                f"L={r.get('leechers')}, demand {demand(r):.1f}")
-        if r["guid"] in seen_guids:
-            continue
-        seen_guids.add(r["guid"])
-        raw = prowlarr(urllib.parse.urlparse(r["downloadUrl"])._replace(
-            scheme="", netloc="").geturl(), raw=True)
-        h, private, size = torrent_facts(raw)
-        if not private:
-            log("ALERT", f"{desc}: the .torrent has NO private flag - refused")
-            ntfy("ratio-picker refused a torrent", f"{r['title']}: no private flag")
-            continue
-        if h in hashes:
-            log("SKIP", f"{desc}: already in qBittorrent")
-            continue
-        assert "freeleech" in r["indexerFlags"]
-        if DRY_RUN:
-            log("PICK", f"(dry run) would add {desc}, private, {h}")
-            added += 1
-            continue
-        body, ctype = multipart({"category": CATEGORY, "tags": TAG, "autoTMM": "true"},
-                                ("torrents", f"{h}.torrent", raw))
-        res = qb.call("torrents/add", body, content_type=ctype)
-        # "Ok." before WebAPI 2.15 (qBittorrent 5.2), a JSON count since.
-        ok_add = res == "Ok." or (isinstance(res, dict) and res.get("success_count", 0) > 0)
-        if not ok_add:
-            log("WARN", f"{desc}: qBittorrent did not add it ({res!r})")
-            continue
-        log("ADD", f"{desc}, private, {h}")
-        new.append(h)
-        used += size
-        added += 1
-    if not ok:
-        log("SKIP", "nothing eligible this pass")
-    if new:
-        # Catch a leak within seconds, not a pass later.
-        time.sleep(20)
-        for t in qb.call(f"torrents/info?hashes={'|'.join(new)}"):
-            verify(qb, t)
+    return results
 
 
 def multipart(fields, file):
@@ -396,49 +392,138 @@ def multipart(fields, file):
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
 
-def run_once(qb):
+def pick(targets, indexer_id):
+    room = {}
+    for t in targets:
+        mine = t.mine()
+        room[t.name] = {"active": sum(x["state"] in DOWNLOADING for x in mine),
+                        "used": sum(x["size"] for x in mine), "added": 0, "new": []}
+    open_targets = [t for t in targets
+                    if room[t.name]["active"] < t.max_active and room[t.name]["used"] < t.max_total]
+    if not open_targets:
+        log("SKIP", "every target is at its active-download cap or budget - no pick: "
+                    + "; ".join(f"{t.name} {room[t.name]['active']}/{t.max_active} downloading, "
+                                f"{gb(room[t.name]['used'])}/{gb(t.max_total)}" for t in targets))
+        return
+
+    results = search(indexer_id)
+    if not results:
+        log("WARN", f"{INDEXER} returned no releases")
+        return
+    newest = max(parse_date(r["publishDate"]) for r in results)
+    biggest = max(t.max_size for t in open_targets)
+    reasons, ok = {}, []
+    for r in results:
+        why = eligible(r, newest, biggest)
+        if why:
+            reasons[why] = reasons.get(why, 0) + 1
+        else:
+            ok.append(r)
+    ok.sort(key=lambda r: (demand(r), r.get("leechers") or 0), reverse=True)
+    log("OK", f"{len(results)} releases, {len(ok)} eligible; rejected: "
+              + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
+
+    have = {x["hash"] for t in targets for x in t.torrents}
+    for r in ok:
+        desc = (f"{r['title'][:70]} — {gb(r['size'])}, S={r.get('seeders')} "
+                f"L={r.get('leechers')}, demand {demand(r):.1f}")
+        dest = next((t for t in open_targets
+                     if room[t.name]["added"] < t.max_adds
+                     and room[t.name]["active"] + room[t.name]["added"] < t.max_active
+                     and room[t.name]["used"] + r["size"] <= t.max_total
+                     and r["size"] <= t.max_size), None)
+        if dest is None:
+            continue
+        if r["guid"] in seen_guids:
+            continue
+        seen_guids.add(r["guid"])
+        raw = prowlarr(urllib.parse.urlparse(r["downloadUrl"])._replace(
+            scheme="", netloc="").geturl(), raw=True)
+        h, private, size = torrent_facts(raw)
+        if not private:
+            log("ALERT", f"{desc}: the .torrent has NO private flag - refused")
+            ntfy("ratio-picker refused a torrent", f"{r['title']}: no private flag")
+            continue
+        if h in have:
+            log("SKIP", f"{desc}: already on a target")
+            continue
+        assert "freeleech" in r["indexerFlags"]
+        slot = room[dest.name]
+        if DRY_RUN:
+            dest.log("PICK", f"(dry run) would add {desc}, private, {h}")
+            slot["added"] += 1
+            continue
+        body, ctype = multipart({"category": CATEGORY, "tags": TAG, "autoTMM": "true"},
+                                ("torrents", f"{h}.torrent", raw))
+        res = dest.call("torrents/add", body, content_type=ctype)
+        # "Ok." before WebAPI 2.15 (qBittorrent 5.2), a JSON count since.
+        if not (res == "Ok." or (isinstance(res, dict) and res.get("success_count", 0) > 0)):
+            dest.log("WARN", f"{desc}: qBittorrent did not add it ({res!r})")
+            continue
+        dest.log("ADD", f"{desc}, private, {h}")
+        have.add(h)
+        slot["added"] += 1
+        slot["used"] += size
+        slot["new"].append(h)
+    if not ok:
+        log("SKIP", "nothing eligible this pass")
+    if any(room[t.name]["new"] for t in targets):
+        # Catch a leak within seconds, not a pass later.
+        time.sleep(20)
+        for t in targets:
+            if room[t.name]["new"]:
+                for tor in t.call(f"torrents/info?hashes={'|'.join(room[t.name]['new'])}"):
+                    verify(t, tor)
+
+
+def run_once(targets):
     open(HEARTBEAT, "w").close()
-    ensure_category(qb)
-    torrents = qb.call("torrents/info")
-    for t in torrents:
-        if TAG in (t.get("tags") or "").split(", ") and t["hash"] not in verified:
-            verify(qb, t)
-    mine = stats(torrents)
+    live = []
+    for t in targets:
+        try:
+            t.login()
+            prepare(t)
+            for tor in t.mine():
+                if tor["hash"] not in verified:
+                    verify(t, tor)
+            stats(t)
+            live.append(t)
+        except Exception as e:  # noqa: BLE001
+            t.log("WARN", f"unreachable this pass ({type(e).__name__}: {e})")
     if halted:
         log("ALERT", f"halted: {halted}")
         return
+    if not live:
+        raise RuntimeError("no target reachable")
     indexers = prowlarr("/api/v1/indexer")
     idx = next((i for i in indexers if i.get("name") == INDEXER), None)
     if idx is None or not idx.get("enable"):
         log("WARN", f"Prowlarr has no enabled {INDEXER!r} indexer - nothing to pick from")
         return
-    pick(qb, mine, idx["id"])
+    pick(live, idx["id"])
 
 
 def main():
-    log("OK", f"start: dry_run={DRY_RUN} interval={INTERVAL / 60:.0f}m max_adds={MAX_ADDS} "
-              f"max_active={MAX_ACTIVE} budget={gb(MAX_TOTAL)} size={gb(MIN_SIZE)}..{gb(MAX_SIZE)} "
+    targets = targets_from_env()
+    log("OK", f"start: dry_run={DRY_RUN} interval={INTERVAL / 60:.0f}m min_size={gb(MIN_SIZE)} "
               f"min_leechers={MIN_LEECHERS} min_seeders={MIN_SEEDERS} min_demand={MIN_DEMAND} "
-              f"max_age={MAX_AGE_H}h")
-    qb = Qbit()
+              f"max_age={MAX_AGE_H}h; targets: "
+              + "; ".join(f"{t.name} (max_active={t.max_active} max_adds={t.max_adds} "
+                          f"budget={gb(t.max_total)} max_size={gb(t.max_size)})" for t in targets))
     failures = 0
     while True:
         try:
-            qb.login()
-            run_once(qb)
+            run_once(targets)
             failures = 0
         except Exception as e:  # noqa: BLE001
             failures += 1
             log("WARN", f"pass failed ({type(e).__name__}: {e}) - retrying next pass")
             if failures == 3:
                 ntfy("ratio-picker failing", f"three passes in a row: {e}")
+        if "--once" in sys.argv:
+            return
         time.sleep(INTERVAL)
 
 
 if __name__ == "__main__":
-    if "--once" in sys.argv:
-        qb = Qbit()
-        qb.login()
-        run_once(qb)
-    else:
-        main()
+    main()
