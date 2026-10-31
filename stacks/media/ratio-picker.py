@@ -365,8 +365,10 @@ def pick(qb, mine, indexer_id):
         body, ctype = multipart({"category": CATEGORY, "tags": TAG, "autoTMM": "true"},
                                 ("torrents", f"{h}.torrent", raw))
         res = qb.call("torrents/add", body, content_type=ctype)
-        if res != "Ok.":
-            log("WARN", f"{desc}: qBittorrent answered {res!r}")
+        # "Ok." before WebAPI 2.15 (qBittorrent 5.2), a JSON count since.
+        ok_add = res == "Ok." or (isinstance(res, dict) and res.get("success_count", 0) > 0)
+        if not ok_add:
+            log("WARN", f"{desc}: qBittorrent did not add it ({res!r})")
             continue
         log("ADD", f"{desc}, private, {h}")
         new.append(h)
