@@ -28,6 +28,8 @@
 	"OPENSUBTITLES_PASSWORD": "ENC[AES256_GCM,data:vc5lKl2ECGfZwStmhl6KROzIXhhK2FZKOE4E+AurEQ==,iv:BelhevehQiII/8S6J/sqyDw3nY2YizwdjF1kndhaHos=,tag:nTu4PYf34Mlc/NLyhNIn7A==,type:str]",
 	"TORRENTLEECH_USERNAME": "ENC[AES256_GCM,data:W+6yqS/TJxRrhx/nshNjiyO33UCstTocMidXaebm,iv:J26vM5kBwNfT4rl65eC9LUshRHFKxZWiINSznWE5wCw=,tag:iL3X80kuLkk4REAGtzJMBQ==,type:str]",
 	"TORRENTLEECH_PASSWORD": "ENC[AES256_GCM,data:5lCNrtAAE6co6lMW3GQcqmNjBUIvdj5hWz0n36Yy,iv:vvsJl4ptAdbWUJ5LyWiifg/FPOeb+rPOJJ283SmKpQs=,tag:S98jJo0933b2TyYBxiP8Zw==,type:str]",
+	"SEEDBOX_USERNAME": "ENC[AES256_GCM,data:iKpoIyfPGpbHISBspRWNjdXpDT7JoP8VLg==,iv:c0ZzwV/Ogn7G66pFAIw1760Y/Rk8hIjNR7Cr+RPmTu4=,tag:l54Z0898zl+L9Y1GSfy6Ew==,type:str]",
+	"SEEDBOX_PASSWORD": "ENC[AES256_GCM,data:3GXPRCQ81Jr+KEbn2VLUB8CHND7sW+hhyw==,iv:elHB4eATZw0gf/k1qXV9gZX3h9jSErc5gDy+7YfsU+Y=,tag:D5niCUytAN/EM2yI1Q3FPw==,type:str]",
 	"sops": {
 		"age": [
 			{
@@ -35,8 +37,8 @@
 				"recipient": "age163ufha7vvweplkjw67fe9rv5nzuz33sg6hnj69mh2zngm2cu6fzqatkw2j"
 			}
 		],
-		"lastmodified": "2026-10-31T17:43:20Z",
-		"mac": "ENC[AES256_GCM,data:pWKw0RWEki1RPlaCALo4qpNNtS+/bpi73baLm2cjX67OQxwfnuUisatuz8c0yyYxLsEkAabtvAzlMyqqYqnNzpW2fE4vaDZBxlVsg0sgfs9rUYiHGThs36GVt60AyzgRoHncUOUP+wrGEJkQw90zeO/h+CJADcvOozk8xCuhK60=,iv:AqV1yJ2syFYKmTLn8lfgwShxfImIQ+TXE17OmeluKKQ=,tag:J6J/BqGGcjPZSwR/fS7mwA==,type:str]",
+		"lastmodified": "2026-10-31T18:42:16Z",
+		"mac": "ENC[AES256_GCM,data:KCa3UlKu9EVPpsXUMK/4xHjjVJuo30g602HUgHOSi+mBj74QD4M8I6CQAZ+t9QwUH2vjGhefVuhPhj1IjMFgvpDHOIUeIn0mzzvBFM0WbISTKZGHyO27FCqvhRhhH4ZdtUMspTuGw7tJGs7O/BznGOOWZ/w3/v5lPcv55itRAGY=,iv:xBFQafjfhVYjIhnAxJjneL2BjPTTvmPquTk0TdFG3Mg=,tag:dvFiOjwwPshutvY0hgAHaA==,type:str]",
 		"unencrypted_suffix": "_unencrypted",
 		"version": "3.12.1"
 	}

@@ -689,6 +689,12 @@ secrets:
     targets:
       - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_USERNAME }
       - { file: stacks/media/secrets.sops.json, key: TORRENTLEECH_PASSWORD }
+  - name: media/seedbox
+    class: pull
+    note: "a rented seedbox's swizzin login (also its qBittorrent's); the ratio picker uses it once both are real"
+    targets:
+      - { file: stacks/media/secrets.sops.json, key: SEEDBOX_USERNAME }
+      - { file: stacks/media/secrets.sops.json, key: SEEDBOX_PASSWORD }
   # qBittorrent WebUI password: folded into the shared `services-admin` entry
   # (QBIT_WEBUI_PASSWORD plain + QBIT_WEBUI_PASSWORD_PBKDF2 are targets there).
   # QBIT_WEBUI_USER stays a config value (media/config) — pin it to idan.
