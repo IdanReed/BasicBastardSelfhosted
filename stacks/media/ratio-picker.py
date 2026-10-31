@@ -10,10 +10,12 @@ Clients ("targets"), in priority order:
            with its download cap and disk threads (SEEDBOX_DL_LIMIT_MIB,
            SEEDBOX_ASYNC_IO_THREADS): its shared disk cannot write a full-speed
            download and serve reads at once, and an upload starved of reads
-           earns nothing. Its disk is small, so it ROTATES: when a pick does not fit its
-           budget, the picker deletes (with data) its least productive
-           torrents that already met the per-torrent 1:1 minimum — never one
-           below it, which would be a hit-and-run.
+           earns nothing. Its disk is small, so it ROTATES: when a better pick
+           does not fit, or autobrr (which feeds it too, tagged like a pick)
+           has eaten into its reserve, the picker deletes (with data) torrents
+           whose swarm demand is clearly lower — and only ones that already met
+           TorrentLeech's per-torrent minimum: 1:1, or ROTATE_MIN_SEED_DAYS of
+           seeding. Never one that met neither: that would be a hit-and-run.
   home     this stack's qBittorrent (gluetun:8080), saving under
            /data/downloads/ratio: no arr imports it, probe-downloads skips it,
            ClamAV still scans it. DHT/PeX/LSD stay on here for the public path;
@@ -26,8 +28,12 @@ Every RATIO_INTERVAL_MINUTES:
      bans clients that leak private torrents.
   2. Logs a STATS line per target, and the TorrentLeech totals.
   3. Searches TorrentLeech's newest Movies and TV pages once, through Prowlarr,
-     and hands each pick to the first target with room (its own active-download
-     cap, size budget and largest torrent), never one either target already has.
+     and hands each pick to the first target with room, never one either target
+     already has. There is no size budget: upload per GB downloaded tracks a
+     swarm's demand whatever the size, so picks are ranked by demand (fresher
+     first) and limited only by what is scarce — download slots (time on the
+     link and disk I/O) and real free disk, less what in-flight downloads still
+     need and a reserve.
      Hard rules, not configurable: freeleech only (downloads count zero),
      Movies/TV only, the .torrent's private flag. Shared tunables: age relative
      to the feed's newest release (TorrentLeech's clock runs ahead of ours),
@@ -80,6 +86,9 @@ INTERVAL = env_num("RATIO_INTERVAL_MINUTES", 20) * 60
 MIN_SIZE = env_num("RATIO_MIN_TORRENT_GB", 0.3) * 1e9
 MIN_SEEDERS = env_num("RATIO_MIN_SEEDERS", 1, int)
 ROTATE_MIN_RATIO = 1.0   # TorrentLeech's per-torrent minimum; not configurable
+# The seeding-time alternative to 1:1. TorrentLeech sets it per user class;
+# 14 days sits above it — raise it, never lower it below the class's figure.
+ROTATE_MIN_SEED_DAYS = max(14.0, env_num("SEEDBOX_ROTATE_MIN_SEED_DAYS", 14))
 SEEDBOX_EXPIRES = os.environ.get("SEEDBOX_EXPIRES", "").strip()
 
 CATEGORY = "ratio"
@@ -153,13 +162,14 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
 # ---------------------------------------------------------------------------
 class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
-                 private_only, max_active, max_total_gb, max_size_gb, max_adds,
+                 private_only, max_active, min_free_gb, max_adds,
                  min_leechers, min_demand, max_age_h, rotate=False, tuning=None):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.max_active, self.max_adds = max_active, max_adds
-        self.max_total, self.max_size = max_total_gb * 1e9, max_size_gb * 1e9
+        self.min_free = min_free_gb * 1e9
+        self.free = 0
         self.min_leechers, self.min_demand, self.max_age_h = min_leechers, min_demand, max_age_h
         self.tuning = tuning or {}
         self.headers = {"Referer": self.url}
@@ -219,8 +229,7 @@ def targets_from_env():
             "seedbox", sb_url, sb_user, sb_pass, basic_auth=True, save_path=None,
             private_only=True, rotate=True,
             max_active=env_num("SEEDBOX_MAX_ACTIVE_DOWNLOADS", 3, int),
-            max_total_gb=env_num("SEEDBOX_MAX_TOTAL_GB", 1400),
-            max_size_gb=env_num("SEEDBOX_MAX_TORRENT_GB", 100),
+            min_free_gb=env_num("SEEDBOX_MIN_FREE_GB", 50),
             max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int),
             min_leechers=env_num("SEEDBOX_MIN_LEECHERS", 5, int),
             min_demand=env_num("SEEDBOX_MIN_DEMAND", 0.8),
@@ -234,8 +243,7 @@ def targets_from_env():
         os.environ["QBIT_WEBUI_USER"], os.environ["QBIT_WEBUI_PASSWORD"],
         basic_auth=False, save_path="/data/downloads/ratio", private_only=False,
         max_active=env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 1, int),
-        max_total_gb=env_num("RATIO_MAX_TOTAL_GB", 60),
-        max_size_gb=env_num("RATIO_MAX_TORRENT_GB", 40),
+        min_free_gb=env_num("RATIO_MIN_FREE_GB", 3000),
         max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int),
         min_leechers=env_num("RATIO_MIN_LEECHERS", 5, int),
         min_demand=env_num("RATIO_MIN_DEMAND", 1.0),
@@ -301,12 +309,23 @@ def prepare(t):
         if t.private_only:
             want.update({"dht": False, "pex": False, "lsd": False})
         drift = {k: v for k, v in want.items() if prefs.get(k) != v}
-        if drift:
+        if drift and DRY_RUN:
+            t.log("PICK", "(dry run) would set " + ", ".join(
+                f"{k} {prefs.get(k)} -> {v}" for k, v in drift.items()))
+        elif drift:
             t.call("app/setPreferences", {"json": json.dumps(drift)})
             t.log("OK", "set " + ", ".join(f"{k} {prefs.get(k)} -> {v}" for k, v in drift.items())
                         + (" (DHT/PeX/LSD off: it serves only private torrents)"
                            if t.private_only and {"dht", "pex", "lsd"} & drift.keys() else ""))
     t.torrents = t.call("torrents/info")
+    state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+    t.free = state.get("free_space_on_disk") or 0
+
+
+def pending(t):
+    """Bytes the client's unfinished torrents (all of them, not only picks)
+    will still write."""
+    return sum(x.get("amount_left") or 0 for x in t.torrents)
 
 
 def verify(t, tor):
@@ -355,8 +374,9 @@ def stats(t):
     mine = t.mine()
     tl = [x for x in t.torrents if "torrentleech" in (x.get("tracker") or "") or x in mine]
     manual = [x for x in tl if x not in mine]
-    t.log("STATS", f"picker: {len(mine)} torrents, {gb(sum(x['size'] for x in mine))} of "
-                   f"{gb(t.max_total)}, {sum(x['state'] in DOWNLOADING for x in mine)} downloading, "
+    t.log("STATS", f"picker: {len(mine)} torrents, {gb(sum(x['size'] for x in mine))}, "
+                   f"disk free {gb(t.free)} (still to write {gb(pending(t))}, reserve "
+                   f"{gb(t.min_free)}), {sum(x['state'] in DOWNLOADING for x in mine)} downloading, "
                    f"uploaded {gb(sum(x['uploaded'] for x in mine))}, "
                    f"up {sum(x['upspeed'] for x in mine) / 1048576:.1f} MiB/s, "
                    f"leechers {sum(x['num_leechs'] for x in mine)} | TorrentLeech overall: "
@@ -406,8 +426,8 @@ def eligible(r, newest, loosest):
     cats = [c.get("id", 0) for c in r.get("categories") or []]
     if not any(lo <= c <= hi for c in cats for lo, hi in ALLOWED_CATS):
         return "not Movies/TV"
-    if not MIN_SIZE <= r["size"] <= loosest["max_size"]:
-        return "size"
+    if r["size"] < MIN_SIZE:
+        return "too small"
     if age_h(r, newest) > loosest["max_age_h"]:
         return "too old"
     if (r.get("leechers") or 0) < loosest["min_leechers"]:
@@ -419,13 +439,22 @@ def eligible(r, newest, loosest):
     return None
 
 
-def make_room(t, need, slot):
-    """Delete (with data) the target's least productive finished torrents that
-    already met the 1:1 per-torrent minimum, until `need` bytes are free.
-    Deletes nothing unless the whole amount can be freed."""
-    cands = [x for x in t.mine() if x["progress"] >= 1 and x["ratio"] >= ROTATE_MIN_RATIO
-             and x["hash"] not in slot["removed"]]
-    cands.sort(key=lambda x: (x["upspeed"], x["num_leechs"], -x["ratio"]))
+def swarm_demand(x):
+    """A held torrent's demand now, on the scale of a release's: leechers per
+    seeder across the swarm the tracker reports."""
+    return (x.get("num_incomplete") or 0) / ((x.get("num_complete") or 0) + 1)
+
+
+def make_room(t, need, slot, below=None):
+    """Delete (with data) finished torrents that already met the per-torrent
+    minimum (1:1, or ROTATE_MIN_SEED_DAYS seeded) and, when `below` is given,
+    whose swarm demand is under it — lowest demand first — until `need` bytes
+    are free. Deletes nothing unless the whole amount can be freed."""
+    cands = [x for x in t.mine() if x["progress"] >= 1 and x["hash"] not in slot["removed"]
+             and (x["ratio"] >= ROTATE_MIN_RATIO
+                  or x.get("seeding_time", 0) >= ROTATE_MIN_SEED_DAYS * 86400)
+             and (below is None or swarm_demand(x) < below)]
+    cands.sort(key=lambda x: (swarm_demand(x), x["upspeed"]))
     gone, freed = [], 0
     for x in cands:
         if freed >= need:
@@ -442,11 +471,13 @@ def make_room(t, need, slot):
         t.call("torrents/delete", {"hashes": "|".join(x["hash"] for x in gone),
                                    "deleteFiles": "true"})
         for x in gone:
-            t.log("REMOVE", f"{x['name'][:70]} — ratio {x['ratio']:.2f} (past 1:1), "
-                            f"up {x['upspeed'] / 1048576:.1f} MiB/s, {x['num_leechs']} leechers, "
+            met = ("past 1:1" if x["ratio"] >= ROTATE_MIN_RATIO
+                   else f"seeded {x.get('seeding_time', 0) / 86400:.0f} days")
+            t.log("REMOVE", f"{x['name'][:70]} — ratio {x['ratio']:.2f} ({met}), swarm "
+                            f"demand {swarm_demand(x):.2f}, up {x['upspeed'] / 1048576:.1f} MiB/s, "
                             f"frees {gb(x['size'])}")
     slot["removed"].update(x["hash"] for x in gone)
-    slot["used"] -= freed
+    slot["avail"] += freed
     return True
 
 
@@ -479,17 +510,25 @@ def multipart(fields, file):
 def pick(targets, indexer_id, indexer_name):
     room = {}
     for t in targets:
-        mine = t.mine()
-        room[t.name] = {"active": sum(x["state"] in DOWNLOADING for x in mine),
-                        "used": sum(x["size"] for x in mine), "added": 0, "new": [],
-                        "removed": set()}
-    open_targets = [t for t in targets
-                    if room[t.name]["active"] < t.max_active
-                    and (t.rotate or room[t.name]["used"] < t.max_total)]
+        room[t.name] = {"active": sum(x["state"] in DOWNLOADING for x in t.mine()),
+                        # What the disk can still take, after in-flight downloads
+                        # finish and the reserve is kept.
+                        "avail": t.free - pending(t) - t.min_free,
+                        "added": 0, "new": [], "removed": set()}
+    for t in targets:
+        short = -room[t.name]["avail"]
+        if short > 0:
+            if t.rotate and make_room(t, short, room[t.name]):
+                continue
+            t.log("WARN", f"inside its {gb(t.min_free)} disk reserve by {gb(short)}"
+                          + (" and nothing has met the per-torrent minimum yet - nothing removed"
+                             if t.rotate else " - no picks until space frees"))
+    open_targets = [t for t in targets if room[t.name]["active"] < t.max_active
+                    and (t.rotate or room[t.name]["avail"] > MIN_SIZE)]
     if not open_targets:
-        log("SKIP", "every target is at its active-download cap or budget - no pick: "
+        log("SKIP", "every target is at its active-download cap or out of disk - no pick: "
                     + "; ".join(f"{t.name} {room[t.name]['active']}/{t.max_active} downloading, "
-                                f"{gb(room[t.name]['used'])}/{gb(t.max_total)}" for t in targets))
+                                f"{gb(max(room[t.name]['avail'], 0))} placeable" for t in targets))
         return
 
     results = search(indexer_id)
@@ -497,8 +536,7 @@ def pick(targets, indexer_id, indexer_name):
         log("WARN", f"{indexer_name} returned no releases")
         return
     newest = max(parse_date(r["publishDate"]) for r in results)
-    loosest = {"max_size": max(t.max_size for t in open_targets),
-               "max_age_h": max(t.max_age_h for t in open_targets),
+    loosest = {"max_age_h": max(t.max_age_h for t in open_targets),
                "min_leechers": min(t.min_leechers for t in open_targets),
                "min_demand": min(t.min_demand for t in open_targets)}
     reasons, ok = {}, []
@@ -518,19 +556,21 @@ def pick(targets, indexer_id, indexer_name):
                 f"L={r.get('leechers')}, demand {demand(r):.1f}")
         if r["guid"] in seen_guids:
             continue
-        def fits(t, budget=True):
+        def fits(t, space=True):
             slot = room[t.name]
-            return (slot["added"] < t.max_adds and r["size"] <= t.max_size
+            return (slot["added"] < t.max_adds
                     and demand(r) >= t.min_demand and age_h(r, newest) <= t.max_age_h
                     and (r.get("leechers") or 0) >= t.min_leechers
                     and slot["active"] + slot["added"] < t.max_active
-                    and (not budget or slot["used"] + r["size"] <= t.max_total))
+                    and (not space or r["size"] <= slot["avail"]))
         dest = next((t for t in open_targets if fits(t)), None)
         if dest is None:
-            # A rotating target makes room only for a release no target fits.
-            dest = next((t for t in open_targets if t.rotate and fits(t, budget=False)
-                         and make_room(t, room[t.name]["used"] + r["size"] - t.max_total,
-                                       room[t.name])), None)
+            # A rotating target makes room for a release no target fits, by
+            # evicting only torrents whose swarm demand is under half of it:
+            # an eviction must raise the expected return, not just churn.
+            dest = next((t for t in open_targets if t.rotate and fits(t, space=False)
+                         and make_room(t, r["size"] - room[t.name]["avail"], room[t.name],
+                                       below=demand(r) / 2)), None)
         if dest is None:
             continue
         seen_guids.add(r["guid"])
@@ -560,7 +600,7 @@ def pick(targets, indexer_id, indexer_name):
         dest.log("ADD", f"{desc}, private, {h}")
         have.add(h)
         slot["added"] += 1
-        slot["used"] += size
+        slot["avail"] -= size
         slot["new"].append(h)
     if not ok:
         log("SKIP", "nothing eligible this pass")
@@ -606,7 +646,7 @@ def main():
               f"seedbox_expires={SEEDBOX_EXPIRES or 'unset'} min_size={gb(MIN_SIZE)} "
               f"min_seeders={MIN_SEEDERS}; targets: "
               + "; ".join(f"{t.name} (max_active={t.max_active} max_adds={t.max_adds} "
-                          f"budget={gb(t.max_total)} max_size={gb(t.max_size)} "
+                          f"disk_reserve={gb(t.min_free)} "
                           f"min_leechers={t.min_leechers} min_demand={t.min_demand} "
                           f"max_age={t.max_age_h}h"
                           f"{' rotating' if t.rotate else ''})" for t in targets))

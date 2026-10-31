@@ -270,6 +270,10 @@
     # This stack also binds /mnt/slow/books/drop, which BELONGS TO THE BOOKS
     # STACK: clamav-scanner moves a clean audiobook download in and
     # audiobookshelf reads it :ro. Nothing else crosses.
+    # 1000:1000 — compose runs autobrr as `user: 1000:1000` (the image defaults to
+    # root), and it writes config.toml and its SQLite database here at first
+    # start.
+    "d /mnt/fast/autobrr 0755 1000 1000 -"
     "d /mnt/fast/bazarr 0755 root root -"
     "d /mnt/fast/bazarr/config 0755 1000 1000 -"
     "d /mnt/fast/bitmagnet 0755 root root -"

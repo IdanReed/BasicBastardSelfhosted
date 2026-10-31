@@ -6,9 +6,10 @@
 # compare the two.
 #
 # Substitutions in effect:
-#   ghcr.io/idanreed/caddy-cloudflare:2.11.2 -> caddy:2.11.2 (fork image is 
-#     built by .github/workflows/build-caddy.yml and is not published yet; the 
-#     DNS-01 plugin it adds is unused in the suites, which force 'tls internal')
+#   ghcr.io/idanreed/caddy-cloudflare:2.11.2-cf0.2.4 -> caddy:2.11.2 (fork
+#     image published by build-caddy.yml (composite tag = caddy 2.11.2 +
+#     cloudflare plugin 0.2.4); the DNS-01 plugin is unused in the suites, which
+#     force 'tls internal')
 {
   "actualbudget_actual-server_26_9_0" = {
     composeRef = "actualbudget/actual-server:26.9.0";
@@ -21,16 +22,16 @@
   "alpine_3_21" = {
     composeRef = "alpine:3.21";
     imageName = "alpine";
-    imageDigest = "sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d";
-    hash = "sha256-LF7w479+22OQjiScUf+wSKIK12isourh11CrfiztdzI=";
+    imageDigest = "sha256:ee16d92f96db08d9d2d07da48555a27f3a69d8f0759021dbc601195ed0d2b5bd";
+    hash = "sha256-5aA403SJmONLsjVDITqu5Z1NIoDGxJ3/asNQH363Tvw=";
     finalImageName = "alpine";
     finalImageTag = "3.21";
   };
   "alpine_git_v2_54_0" = {
     composeRef = "alpine/git:v2.54.0";
     imageName = "alpine/git";
-    imageDigest = "sha256:4f9488b7295baec153a9953479690f835ad4699b1d9f11e3897a4485c224fc3e";
-    hash = "sha256-zVQnHeGiBUpRiC2YiKDcbq7ilFv+d5utNfynIpX/qAk=";
+    imageDigest = "sha256:e8ceedc73bd80992ae8d58a7d24c58b8322146c354f1d2e81a97db4452068ec0";
+    hash = "sha256-gfLEZLVVZWHf6Jn69ZA0gLn9HE9LCEkYxdHit5dShc0=";
     finalImageName = "alpine/git";
     finalImageTag = "v2.54.0";
   };
@@ -77,16 +78,16 @@
   "clamav_clamav_1_5" = {
     composeRef = "clamav/clamav:1.5";
     imageName = "clamav/clamav";
-    imageDigest = "sha256:f0954d679017eb6d48221e2b2be3ac5457bf278a844f39b672376f55a085f591";
-    hash = "sha256-cWHxno7evBi8pCnFvXlRAwMbJrYdcjd9xa6tzcheA9k=";
+    imageDigest = "sha256:bda39705e291105049c3936e2803ac90b955172af8030f94f05dce1252df6c6d";
+    hash = "sha256-KGP61qPIxqsTJ2m3rc4RooA+Y8GPGcnadSPt8z/GqxE=";
     finalImageName = "clamav/clamav";
     finalImageTag = "1.5";
   };
   "codeberg_org_forgejo_forgejo_16_0" = {
     composeRef = "codeberg.org/forgejo/forgejo:16.0";
     imageName = "codeberg.org/forgejo/forgejo";
-    imageDigest = "sha256:7c4e1db440be7b2ca685b49d0d7864cdd78e92431f531bf7893659def8200fc5";
-    hash = "sha256-hXuu9eeWYGfUba1aFChZcrtyw8Kpz3drDKnXv3Okp8Q=";
+    imageDigest = "sha256:c0fddfc04075e4198cc8e075fe6a1182984a5a7d5951c3a3c39b7fba2f10fbce";
+    hash = "sha256-KOdJmM1PRu7uyGeeSGgMToqX4t4FpRPMNh723IjU+vM=";
     finalImageName = "codeberg.org/forgejo/forgejo";
     finalImageTag = "16.0";
   };
@@ -101,8 +102,8 @@
   "eclipse-mosquitto_2_0_22" = {
     composeRef = "eclipse-mosquitto:2.0.22";
     imageName = "eclipse-mosquitto";
-    imageDigest = "sha256:212f89e1eaeb2c322d6441b64396e3346026674db8fa9c27beac293405c32b3c";
-    hash = "sha256-4Us5YbEUax2PoMoSM37TKTRjmqJqHO24yUKYiPK3+is=";
+    imageDigest = "sha256:09b62ff32c2e7b64d4b431b9a89236073289b68db273de2b089edeb9b0d92b5c";
+    hash = "sha256-5tyaW/UTcIJdTXaCQVHoORuhnCoQfdkaMcULR0SJACA=";
     finalImageName = "eclipse-mosquitto";
     finalImageTag = "2.0.22";
   };
@@ -161,6 +162,14 @@
     hash = "sha256-KhCaBX5FDc/zcGufFmckgidgOScl4GTnsVT8s8Ms1eE=";
     finalImageName = "ghcr.io/alam00000/bentopdf-simple";
     finalImageTag = "v1.16.1";
+  };
+  "ghcr_io_autobrr_autobrr_v1_89_0" = {
+    composeRef = "ghcr.io/autobrr/autobrr:v1.89.0";
+    imageName = "ghcr.io/autobrr/autobrr";
+    imageDigest = "sha256:60efc357e1852f1cd337b8c26d65c5299feadbb4f364c89299b1eede5d159ce4";
+    hash = "sha256-5FDaxRWGornqhhnAGyQg8Uu50QfgAnJu6iSFH2H5/TU=";
+    finalImageName = "ghcr.io/autobrr/autobrr";
+    finalImageTag = "v1.89.0";
   };
   "ghcr_io_bitmagnet-io_bitmagnet_v0_10_0" = {
     composeRef = "ghcr.io/bitmagnet-io/bitmagnet:v0.10.0";
@@ -477,64 +486,64 @@
   "jvmilazz0_kavita_0_9_1" = {
     composeRef = "jvmilazz0/kavita:0.9.1";
     imageName = "jvmilazz0/kavita";
-    imageDigest = "sha256:454f2a77ac740b70c58cc7300a11122fc9ce7b7e2161ef5b0d1df8f81067cc85";
-    hash = "sha256-vp4RRSKrG6qCeAlFyT58rbOyWHPzMbtAxP1VigzgxwY=";
+    imageDigest = "sha256:31181a32f0dda73cae68721867028a7253d57881b58bea5754cd9e578e75421a";
+    hash = "sha256-GCMzbxm7VBqbT289/yUZY5zID+dTv00PL/BYHXn4F+8=";
     finalImageName = "jvmilazz0/kavita";
     finalImageTag = "0.9.1";
   };
   "lscr_io_linuxserver_bazarr_1_6_0" = {
     composeRef = "lscr.io/linuxserver/bazarr:1.6.0";
     imageName = "lscr.io/linuxserver/bazarr";
-    imageDigest = "sha256:a20fb11a440d704a9d61c283aa26462aad33dc63223b173f8d8c77d33e8e9d59";
-    hash = "sha256-dRCNNNII+D9MiuRQnb9Pam83210+NGCbg7ghrYQrlqQ=";
+    imageDigest = "sha256:84b6f05a7a4194fafe5a0bec062d32f6ae9ea74db33d43d678cb9a3191f31c24";
+    hash = "sha256-zoTel+AZ8iScQbwbdEQaKDNNWC8ZofQv8HYiwLczQZ8=";
     finalImageName = "lscr.io/linuxserver/bazarr";
     finalImageTag = "1.6.0";
   };
   "lscr_io_linuxserver_bookstack_version-v26_05_4" = {
     composeRef = "lscr.io/linuxserver/bookstack:version-v26.05.4";
     imageName = "lscr.io/linuxserver/bookstack";
-    imageDigest = "sha256:90a3df3108fe4471a9ed89625020cc321c5354255900c34309727320f2e65367";
-    hash = "sha256-DTZuYhZA8YTADxIP+9AenU+IZdqgLjIIGGvMWJjjyxw=";
+    imageDigest = "sha256:ec33b8ad7ab57305462e73f2f9bd091a3828ac9f62e7eaa4f4fac592b9310303";
+    hash = "sha256-KckwMbCNH3GSQUckUl3BHFh3a+u1OJ2mmbgTdjCJ/BA=";
     finalImageName = "lscr.io/linuxserver/bookstack";
     finalImageTag = "version-v26.05.4";
   };
   "lscr_io_linuxserver_prowlarr_2_5_2" = {
     composeRef = "lscr.io/linuxserver/prowlarr:2.5.2";
     imageName = "lscr.io/linuxserver/prowlarr";
-    imageDigest = "sha256:91844fa2c927ad6ede5630127183cc7868b175f6223e83e6a5da1fffea2aa782";
-    hash = "sha256-9tGyntMFWcLC519wYPwXk9UW4D/PYoHXbJNDrF+IRrY=";
+    imageDigest = "sha256:aaa16ba7d66e413db6d0358d3b6c68d833578ba7f176f24a51807181e7637fce";
+    hash = "sha256-2YFfdml5KRaH+Bo1pOSe5Dhw1QmoZVNJirLvcpbijUo=";
     finalImageName = "lscr.io/linuxserver/prowlarr";
     finalImageTag = "2.5.2";
   };
   "lscr_io_linuxserver_qbittorrent_5_2_3" = {
     composeRef = "lscr.io/linuxserver/qbittorrent:5.2.3";
     imageName = "lscr.io/linuxserver/qbittorrent";
-    imageDigest = "sha256:a00b6a597a3832a1814cde0ef60abc55c94644f3f80902c3432f6af6de8d4a96";
-    hash = "sha256-WHA70XvYD+gcbakTnsYgKiK7HJ1o2tC4d/6y1b0xvIA=";
+    imageDigest = "sha256:caab2ebce30799ab342c374ea268fef4ec063a8ec3733a4e5d4a8e856ee32ce8";
+    hash = "sha256-G4AIl9ZGVby6WTGUba6vjK8Lis62BisEq0KXdeTIC+k=";
     finalImageName = "lscr.io/linuxserver/qbittorrent";
     finalImageTag = "5.2.3";
   };
   "lscr_io_linuxserver_radarr_6_3_0" = {
     composeRef = "lscr.io/linuxserver/radarr:6.3.0";
     imageName = "lscr.io/linuxserver/radarr";
-    imageDigest = "sha256:119aaa4a4f7349bcd2a136c5373a0d7925b5479915c7dfe0c0ad352db2a6d438";
-    hash = "sha256-6pkx0xLk7AFTw8hWBckUPKfgGZbNTLDk67xneOmMjP0=";
+    imageDigest = "sha256:fe051413dfd91b383ba04910552e83fb0306895fefee275c48dafe7bb90807dc";
+    hash = "sha256-airiRssLcGfia13/AkpsLM7GxOtM6QEoSnRa9pZ/NFE=";
     finalImageName = "lscr.io/linuxserver/radarr";
     finalImageTag = "6.3.0";
   };
   "lscr_io_linuxserver_sonarr_4_0_19" = {
     composeRef = "lscr.io/linuxserver/sonarr:4.0.19";
     imageName = "lscr.io/linuxserver/sonarr";
-    imageDigest = "sha256:c19aa4ecdf03d73e1d5c901da33744cb7eb4d921f89bafed1ca264601d7fa224";
-    hash = "sha256-TbKMUIDefITrsAP9mIdP1T7hb0iCYyXXmAtXoAsQnmI=";
+    imageDigest = "sha256:82172b363f9eddc02aca544f880a044f2ceb9aaf190bc87e4454e2f705eb91d0";
+    hash = "sha256-EkeDBgIRLfC4JInVqt0OBElE4lCg6WCZB/d93hOhNSo=";
     finalImageName = "lscr.io/linuxserver/sonarr";
     finalImageTag = "4.0.19";
   };
   "mariadb_11_8_9" = {
     composeRef = "mariadb:11.8.9";
     imageName = "mariadb";
-    imageDigest = "sha256:2439dcd7d14010ecd1ff7a4e1c5abe8e208c34fe35290744deeeaac3569043c3";
-    hash = "sha256-RGRQqypV9iJ7mr9LpoOSZ6pud9EO6juZq2UM3190T14=";
+    imageDigest = "sha256:c4124d1afa875e47f2892edf26b482fa54f796e2f342d3717a04ca091a22a9bd";
+    hash = "sha256-JD6oX+O0iKN069OAqoEg2A7tZXTUf7ALNPwBT4URtic=";
     finalImageName = "mariadb";
     finalImageTag = "11.8.9";
   };
@@ -549,8 +558,8 @@
   "nginx_1_30_4-alpine" = {
     composeRef = "nginx:1.30.4-alpine";
     imageName = "nginx";
-    imageDigest = "sha256:97d490c12ba55b4946b01546d1c3ed324e8d41ab1c9fcb2a616aa470620e5b46";
-    hash = "sha256-pznF0twPb4as4Q5ju2alGn/ZCzAHfBh9APsYdo8yw5I=";
+    imageDigest = "sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c";
+    hash = "sha256-frZOvRatNM7oO5lhT4NTA2WmsM56kqZ5U06w9PgCSY0=";
     finalImageName = "nginx";
     finalImageTag = "1.30.4-alpine";
   };
@@ -637,8 +646,8 @@
   "python_3_13-alpine" = {
     composeRef = "python:3.13-alpine";
     imageName = "python";
-    imageDigest = "sha256:7415fbc3c9e4979cc717d92377ab2bc7b2b4a2af1ac03cc52b5f3f88efedaf3a";
-    hash = "sha256-pwnSc3NmB+lvUPvFkAleug+eY2di2E3iD0nPolMgf3c=";
+    imageDigest = "sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8";
+    hash = "sha256-+NTtVPAvrdoPnc8ZAvPAfXNp5ykJnec3JhWYguEH/v0=";
     finalImageName = "python";
     finalImageTag = "3.13-alpine";
   };
@@ -653,8 +662,8 @@
   "redis_7_4-alpine" = {
     composeRef = "redis:7.4-alpine";
     imageName = "redis";
-    imageDigest = "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf";
-    hash = "sha256-SAxWBbQAa0iI5ehP2eImFgfOHjRlm4fxLJSiKZx6/Q4=";
+    imageDigest = "sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f";
+    hash = "sha256-mVtsVXQfyxTu+AbEZaAspy3d3/Ub5x8pnJi0rJjPD1o=";
     finalImageName = "redis";
     finalImageTag = "7.4-alpine";
   };
@@ -677,8 +686,8 @@
   "valkey_valkey_9_1-alpine" = {
     composeRef = "valkey/valkey:9.1-alpine";
     imageName = "valkey/valkey";
-    imageDigest = "sha256:a174b894902bd3367e330d47cc2054367dc4917701776aaf336f41d83b65ec7a";
-    hash = "sha256-q9ZnoQd5p6pyHkLaEeLwcknWS9mZgltDxDysWFRMPFs=";
+    imageDigest = "sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b";
+    hash = "sha256-aFt2EVCJonNFu98LPxnlhF5/QYHiXWF6RqZbmLUgW7U=";
     finalImageName = "valkey/valkey";
     finalImageTag = "9.1-alpine";
   };

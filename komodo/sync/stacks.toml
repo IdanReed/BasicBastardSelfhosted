@@ -399,6 +399,7 @@ additional_env_files = [{ path = "/run/stack-env/media.env", track = false }]
 config_files = [
   { path = "secrets.sops.json", requires = "Redeploy" },
   { path = "../../secrets/shared.sops.json", requires = "Redeploy" },
+  { path = "autobrr-init.py", services = ["autobrr-init"], requires = "Restart" },
   { path = "bazarr-config-init.sh", services = ["bazarr-config-init"], requires = "Restart" },
   { path = "bazarr-init.sh", services = ["bazarr-init"], requires = "Restart" },
   { path = "cleanuparr-blocklist.txt", services = ["cleanuparr-init"], requires = "Restart" },

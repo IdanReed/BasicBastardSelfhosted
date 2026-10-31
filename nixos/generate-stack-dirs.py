@@ -361,6 +361,14 @@ the container repairs it. FILE_STORAGE=local makes this the object store
 for every attachment, so a root-owned copy is a wiki that works until the
 first upload.""",
     },
+    # --- media: autobrr ------------------------------------------------
+    "/mnt/fast/autobrr": {
+        "owner": ("1000", "1000"),
+        "note": """\
+1000:1000 — compose runs autobrr as `user: 1000:1000` (the image defaults to
+root), and it writes config.toml and its SQLite database here at first
+start.""",
+    },
     # --- notes-sync ----------------------------------------------------
     "/mnt/fast/rmfakecloud": {"owner": ("1000", "1000")},
     "/mnt/fast/rmfakecloud/data": {"owner": ("1000", "1000")},

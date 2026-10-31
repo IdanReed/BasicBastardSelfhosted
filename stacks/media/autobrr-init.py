@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""autobrr-init — declares autobrr: the TorrentLeech IRC racer feeding the
+seedbox.
+
+autobrr listens to TorrentLeech's announce channel and grabs a release within
+seconds of its upload, while seeders are scarce — the window a polling search
+reaches minutes late. Everything below is reconciled on every deploy over
+autobrr's REST API (the same calls its web UI makes):
+
+  1. the account (onboarded once; the stack's idan password), and a session
+  2. the TorrentLeech indexer with the RSS key, and its IRC network:
+     irc.torrentleech.org:7021 (TLS), #tlannounces, nick TL_NICK, NickServ only
+     when TL_NICKSERV_PASSWORD is set
+  3. the seedbox's qBittorrent as the only download client, with autobrr's
+     own active-download rule
+  4. one filter: FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
+     telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
+     category tagged `ratio-picker` — so ratio-picker.py verifies each
+     torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
+     counts it, and rotates it like its own picks.
+
+Skipped while the RSS key or the seedbox login is a changeme placeholder.
+Mutations log "autobrr-init: CHANGE: ..."; a second run must log none but the
+credential writes it cannot compare (masked on read). Stdlib only.
+"""
+
+import http.cookiejar
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("AUTOBRR_URL", "http://autobrr:7474").rstrip("/")
+USER = os.environ.get("AUTOBRR_USER", "idan")
+PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
+RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
+NICK = os.environ.get("TL_NICK", "").strip()
+NICKSERV = os.environ.get("TL_NICKSERV_PASSWORD", "")
+SB_URL = os.environ.get("SEEDBOX_QBIT_URL", "").rstrip("/")
+SB_USER = os.environ.get("SEEDBOX_USERNAME", "").strip()
+SB_PASS = os.environ.get("SEEDBOX_PASSWORD", "")
+SB_MAX_ACTIVE = int(os.environ.get("SEEDBOX_MAX_ACTIVE_DOWNLOADS", "3"))
+
+FILTER_NAME = "TorrentLeech freeleech race"
+FILTER = {
+    "enabled": os.environ.get("AUTOBRR_FILTER_ENABLED", "true").lower() == "true",
+    "freeleech": True,
+    "match_categories": os.environ.get("AUTOBRR_CATEGORIES", "Movies*,TV*,Animation*"),
+    "except_categories": "Movies :: Cam,Movies :: TS/TC",
+    "min_size": os.environ.get("AUTOBRR_MIN_SIZE", "1 GB"),
+    "max_size": os.environ.get("AUTOBRR_MAX_SIZE", "100 GB"),
+    "max_downloads": int(os.environ.get("AUTOBRR_MAX_DOWNLOADS_PER_HOUR", "2")),
+    "max_downloads_unit": "HOUR",
+    "priority": 0,
+    "delay": 0,
+}
+# Filter fields typed []string server-side (internal/domain/filter.go).
+LIST_FIELDS = ("announce_types", "origins", "except_origins", "bonus", "resolutions",
+               "codecs", "sources", "containers", "match_hdr", "except_hdr", "match_other",
+               "except_other", "match_release_types", "formats", "quality", "media",
+               "match_language", "except_language")
+CLIENT_NAME = "seedbox"
+CATEGORY, TAGS = "ratio", "ratio-picker,autobrr"
+
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+
+def log(msg):
+    print(f"autobrr-init: {msg}", flush=True)
+
+
+def change(msg):
+    log(f"CHANGE: {msg}")
+
+
+def fatal(msg):
+    log(f"FATAL: {msg}")
+    sys.exit(1)
+
+
+def call(path, method="GET", body=None, ok=(200, 201, 204)):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{URL}/api/{path}", data=data, method=method,
+                                 headers={"Content-Type": "application/json",
+                                          "Accept": "application/json"})
+    try:
+        with opener.open(req, timeout=60) as r:
+            raw = r.read()
+            status = r.status
+    except urllib.error.HTTPError as e:
+        raw, status = e.read(), e.code
+    if status not in ok:
+        raise RuntimeError(f"{method} /api/{path} -> {status}: {raw[:300].decode(errors='replace')}")
+    try:
+        return status, json.loads(raw) if raw else None
+    except ValueError:
+        return status, raw.decode(errors="replace")
+
+
+def placeholder(v):
+    return not v or "changeme" in v
+
+
+def wait_up():
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(f"{URL}/api/healthz/liveness", timeout=5) as r:
+                if r.status == 200:
+                    return
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(5)
+    fatal(f"autobrr never answered at {URL}")
+
+
+def session():
+    status, _ = call("auth/onboard", ok=(200, 204, 403, 503))
+    if status in (200, 204):
+        call("auth/onboard", "POST", {"username": USER, "password": PASSWORD})
+        change(f"onboarded the account {USER!r}")
+    try:
+        call("auth/login", "POST", {"username": USER, "password": PASSWORD, "remember_me": False})
+    except RuntimeError as e:
+        fatal(f"login as {USER!r} refused ({e}) — the stored password is not the stack's "
+              f"idan password; reset it with `autobrrctl --config /config change-password {USER}`")
+
+
+def indexer():
+    _, have = call("indexer")
+    tl = next((i for i in have or [] if i.get("identifier") == "torrentleech"), None)
+    if tl:
+        log("OK: TorrentLeech indexer present")
+        return tl
+    _, schema = call("indexer/schema")
+    d = next(i for i in schema if i.get("identifier") == "torrentleech")
+    body = {"enabled": True, "identifier": d["identifier"],
+            "identifier_external": d.get("identifier_external") or d["name"],
+            "implementation": d.get("implementation", "irc"), "name": d["name"],
+            "base_url": (d.get("urls") or [""])[0], "settings": {"rsskey": RSS_KEY},
+            "irc": {"nick": NICK}}
+    _, tl = call("indexer", "POST", body)
+    change(f"added the TorrentLeech indexer (id {tl.get('id')})")
+    irc_network(d["irc"])
+    return tl
+
+
+def irc_network(defn):
+    _, nets = call("irc")
+    net = next((n for n in nets or [] if n.get("server") == defn["server"]), None)
+    auth = ({"mechanism": "NICKSERV", "account": NICK, "password": NICKSERV}
+            if NICKSERV else {"mechanism": "NONE"})
+    channels = [c["name"] if isinstance(c, dict) else c for c in defn["channels"]]
+    if net is None:
+        call("irc", "POST", {
+            "name": defn["network"], "pass": "", "enabled": True, "connected": False,
+            "server": defn["server"], "port": defn["port"], "tls": defn["tls"],
+            "tls_skip_verify": False, "nick": NICK, "auth": auth, "invite_command": "",
+            "channels": [{"id": 0, "enabled": True, "name": c, "password": "",
+                          "detached": False, "monitoring": False} for c in channels]})
+        change(f"added the IRC network {defn['server']}:{defn['port']} as {NICK!r}, "
+               f"channels {channels}")
+        return
+    if not net.get("enabled") or net.get("nick") != NICK:
+        net.update({"enabled": True, "nick": NICK, "auth": auth})
+        call(f"irc/network/{net['id']}", "PUT", net)
+        change(f"IRC network {defn['server']} enabled as {NICK!r}")
+    else:
+        log(f"OK: IRC network {defn['server']} present, enabled, nick {NICK!r}")
+
+
+def ensure_irc():
+    _, schema = call("indexer/schema")
+    d = next(i for i in schema if i.get("identifier") == "torrentleech")
+    irc_network(d["irc"])
+
+
+def client():
+    dc = {"name": CLIENT_NAME, "type": "QBITTORRENT", "enabled": True, "host": SB_URL,
+          "port": 0, "tls": SB_URL.startswith("https"), "tls_skip_verify": False,
+          "username": SB_USER, "password": SB_PASS,
+          "settings": {"basic": {"auth": True, "username": SB_USER, "password": SB_PASS},
+                       "rules": {"enabled": True, "max_active_downloads": SB_MAX_ACTIVE,
+                                 "ignore_slow_torrents": True,
+                                 "ignore_slow_torrents_condition": "MAX_DOWNLOADS_REACHED",
+                                 "download_speed_threshold": 500,
+                                 "upload_speed_threshold": 0}}}
+    call("downloaders/test", "POST", dc)
+    _, have = call("downloaders")
+    cur = next((c for c in have or [] if c.get("name") == CLIENT_NAME), None)
+    if cur is None:
+        _, cur = call("downloaders", "POST", dc)
+        change(f"added the {CLIENT_NAME} qBittorrent ({SB_URL}), max {SB_MAX_ACTIVE} active")
+        return cur
+    # Credentials are masked on read, so they are written every run; the
+    # rule is compared.
+    rules = (cur.get("settings") or {}).get("rules") or {}
+    call("downloaders", "PUT", dict(dc, id=cur["id"]))
+    if rules.get("max_active_downloads") != SB_MAX_ACTIVE or not rules.get("enabled"):
+        change(f"{CLIENT_NAME}: active-download rule set to {SB_MAX_ACTIVE}")
+    else:
+        log(f"OK: {CLIENT_NAME} client present (credentials rewritten)")
+    return cur
+
+
+def action(client_id):
+    return {"name": CLIENT_NAME, "type": "QBITTORRENT", "enabled": True, "client_id": client_id,
+            "category": CATEGORY, "tags": TAGS, "paused": False, "ignore_rules": False,
+            "skip_hash_check": False, "first_last_piece_prio": False, "content_layout": "",
+            "priority": "", "save_path": "", "download_path": "", "limit_upload_speed": 0,
+            "limit_download_speed": 0, "limit_ratio": 0, "limit_seed_time": 0,
+            "reannounce_skip": False, "reannounce_delete": False, "reannounce_interval": 7,
+            "reannounce_max_attempts": 25, "webhook_host": "", "webhook_type": "",
+            "webhook_method": "", "webhook_data": "", "webhook_headers": []}
+
+
+def filt(tl, client_id):
+    _, have = call("filters")
+    cur = next((f for f in have or [] if f.get("name") == FILTER_NAME), None)
+    if cur is None:
+        # The web form's create body: these lists are NOT NULL columns.
+        _, cur = call("filters", "POST", {"name": FILTER_NAME, "enabled": False,
+                                          "resolutions": [], "codecs": [], "sources": [],
+                                          "containers": [], "origins": []})
+        change(f"added the filter {FILTER_NAME!r}")
+    _, full = call(f"filters/{cur['id']}")
+    # A read omits empty lists; the columns behind them are NOT NULL.
+    for k in LIST_FIELDS:
+        if full.get(k) is None:
+            full[k] = []
+    want = dict(full, **FILTER)
+    want["indexers"] = [{"id": tl["id"], "name": tl["name"], "identifier": tl["identifier"]}]
+    acts = [a for a in (full.get("actions") or []) if a.get("name") != CLIENT_NAME]
+    mine = next((a for a in (full.get("actions") or []) if a.get("name") == CLIENT_NAME), None)
+    act = action(client_id)
+    if mine:
+        act["id"] = mine["id"]
+        act["filter_id"] = full["id"]
+    want["actions"] = acts + [act]
+    # A read omits zero values too: compare a missing one as its type's zero.
+    drift = [k for k, v in FILTER.items()
+             if (full.get(k) if full.get(k) is not None else type(v)()) != v]
+    if mine is None or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags", "enabled")):
+        drift.append("action")
+    if drift:
+        call(f"filters/{full['id']}", "PUT", want)
+        change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
+               f"{FILTER['match_categories']}, {FILTER['min_size']}..{FILTER['max_size']}, "
+               f"{FILTER['max_downloads']}/hour, enabled={FILTER['enabled']}, "
+               f"to {CLIENT_NAME} as {CATEGORY}/{TAGS}")
+    else:
+        log(f"OK: filter {FILTER_NAME!r} as declared")
+
+
+def main():
+    if placeholder(RSS_KEY) or placeholder(SB_USER) or placeholder(SB_PASS) or not SB_URL or not NICK:
+        log("OK: the TorrentLeech RSS key, the seedbox login or the nick is still unset - "
+            "nothing to declare")
+        return
+    if placeholder(PASSWORD):
+        fatal("AUTOBRR_PASSWORD is unset")
+    wait_up()
+    session()
+    tl = indexer()
+    ensure_irc()
+    dc = client()
+    filt(tl, dc["id"])
+    log("done")
+
+
+if __name__ == "__main__":
+    main()
