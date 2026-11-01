@@ -19,7 +19,11 @@ Clients ("targets"), in priority order:
   home     this stack's qBittorrent (gluetun:8080), saving under
            /data/downloads/ratio: no arr imports it, probe-downloads skips it,
            ClamAV still scans it. DHT/PeX/LSD stay on here for the public path;
-           its private torrents ignore them.
+           its private torrents ignore them. It sits in gluetun's netns, and a
+           VPN reconnect re-creates the tunnel interface without qBittorrent
+           listening on it again: peers' connections are refused and only the
+           ones it dials upload. Two passes in a row reporting "firewalled"
+           bounce its listen port, which re-opens every listener.
 
 Every RATIO_INTERVAL_MINUTES:
   1. Verifies every torrent it added, on every target: qBittorrent must report
@@ -180,10 +184,12 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
 class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
-                 min_leechers, min_demand, max_age_h, rotate=False, tuning=None):
+                 min_leechers, min_demand, max_age_h, rotate=False, rebind=False,
+                 tuning=None):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
+        self.rebind, self.firewalled = rebind, 0
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -258,7 +264,7 @@ def targets_from_env():
     out.append(Target(
         "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
         os.environ["QBIT_WEBUI_USER"], os.environ["QBIT_WEBUI_PASSWORD"],
-        basic_auth=False, save_path="/data/downloads/ratio", private_only=False,
+        basic_auth=False, save_path="/data/downloads/ratio", private_only=False, rebind=True,
         max_active=env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 1, int),
         min_free_gb=env_num("RATIO_MIN_FREE_GB", 3000),
         max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int),
@@ -337,6 +343,28 @@ def prepare(t):
     t.torrents = t.call("torrents/info")
     state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     t.free = state.get("free_space_on_disk") or 0
+    if t.rebind:
+        rebind_listener(t, state.get("connection_status"))
+
+
+def rebind_listener(t, status):
+    """Bounce the listen port after two firewalled passes: one alone can be a
+    quiet spell, as the status flips to connected only once a peer dials in."""
+    t.firewalled = t.firewalled + 1 if status == "firewalled" else 0
+    if t.firewalled < 2:
+        return
+    t.firewalled = 0
+    port = t.call("app/preferences")["listen_port"]
+    if DRY_RUN:
+        t.log("PICK", f"(dry run) would bounce listen port {port}: firewalled two passes running")
+        return
+    # Apart: qBittorrent applies listen changes on its event loop, and two
+    # settings landing together collapse to the unchanged port, a no-op.
+    t.call("app/setPreferences", {"json": json.dumps({"listen_port": port + 1})})
+    time.sleep(3)
+    t.call("app/setPreferences", {"json": json.dumps({"listen_port": port})})
+    t.log("WARN", f"firewalled two passes running - bounced listen port {port} to re-open "
+                  "its listeners (a VPN reconnect drops the tunnel's)")
 
 
 def pending(t):
