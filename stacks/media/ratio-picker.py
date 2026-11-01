@@ -321,8 +321,12 @@ def targets_from_env():
             min_leechers=env("MIN_LEECHERS", 5, int),
             min_demand=env("MIN_DEMAND", 0.8),
             max_age_h=env("MAX_AGE_HOURS", 8),
+            # Unlimited upload slots and connections: a race is won by serving
+            # every leecher at once (PMSS ships 4 slots per torrent).
             tuning={"dl_limit": int(env("DL_LIMIT_MIB", 0) * 1048576),
-                    "async_io_threads": env("ASYNC_IO_THREADS", 8, int)}))
+                    "async_io_threads": env("ASYNC_IO_THREADS", 8, int),
+                    "max_uploads": -1, "max_uploads_per_torrent": -1,
+                    "max_connec": -1, "max_connec_per_torrent": -1}))
     out.sort(key=lambda t: -t.priority)
     out.append(Target(
         "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
