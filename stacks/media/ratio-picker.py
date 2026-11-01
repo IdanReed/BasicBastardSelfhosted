@@ -55,6 +55,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -152,6 +153,16 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
             if attempt == tries:
                 raise RuntimeError(f"Prowlarr {shown}: {e} {detail}".strip()) from None
             wait = 70 if "unavailable" in detail else 15
+            till = re.search(r"disabled till (\S+ \S+)", detail)
+            if till:
+                # "Indexer is disabled till 10/31/2026 19:19:02" (Prowlarr's
+                # local time, UTC here): wait that out, up to 3 minutes.
+                try:
+                    until = datetime.strptime(till.group(1), "%m/%d/%Y %H:%M:%S").replace(
+                        tzinfo=timezone.utc)
+                    wait = min(180, max(15, (until - datetime.now(timezone.utc)).total_seconds() + 5))
+                except ValueError:
+                    wait = 70
             log("WARN", f"Prowlarr {shown} failed ({e} {detail[:90]}".strip()
                         + f") - retry {attempt}/{tries - 1} in {wait}s")
             time.sleep(wait)

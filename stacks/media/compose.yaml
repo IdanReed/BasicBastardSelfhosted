@@ -765,7 +765,9 @@ services:
       - QBIT_WEBUI_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
       - NTFY_URL=http://ntfy/media
       - RATIO_DRY_RUN=false
-      - RATIO_INTERVAL_MINUTES=5
+      # autobrr races fresh releases within seconds; the picker polls for the
+      # long tail and home, and every pass is load on Prowlarr's SQLite.
+      - RATIO_INTERVAL_MINUTES=10
       # Shared filters.
       - RATIO_MIN_TORRENT_GB=0.3
       - RATIO_MIN_SEEDERS=1
