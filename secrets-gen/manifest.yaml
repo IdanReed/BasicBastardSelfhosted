@@ -701,6 +701,12 @@ secrets:
     targets:
       - { file: stacks/media/secrets.sops.json, key: SEEDBOX_USERNAME }
       - { file: stacks/media/secrets.sops.json, key: SEEDBOX_PASSWORD }
+  - name: media/seedbox2
+    class: pull
+    note: "a second seedbox's PMSS login (also the basic auth before its qBittorrent); the ratio picker races it once both are real"
+    targets:
+      - { file: stacks/media/secrets.sops.json, key: SEEDBOX2_USERNAME }
+      - { file: stacks/media/secrets.sops.json, key: SEEDBOX2_PASSWORD }
   # qBittorrent WebUI password: folded into the shared `services-admin` entry
   # (QBIT_WEBUI_PASSWORD plain + QBIT_WEBUI_PASSWORD_PBKDF2 are targets there).
   # QBIT_WEBUI_USER stays a config value (media/config) — pin it to idan.
