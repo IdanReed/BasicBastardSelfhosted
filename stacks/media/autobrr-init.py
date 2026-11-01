@@ -17,7 +17,10 @@ autobrr's REST API (the same calls its web UI makes):
      telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
      category tagged `ratio-picker` — so ratio-picker.py verifies each
      torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
-     counts it, and rotates it like its own picks.
+     counts it, and rotates it like its own picks. Once the filter exists,
+     ratio-picker owns its on/off (on only while the seedbox has room for a
+     grab); this creates it on and turns it off only for
+     AUTOBRR_FILTER_ENABLED=false, never back on.
 
 Skipped while the RSS key or the seedbox login is a changeme placeholder.
 Mutations log "autobrr-init: CHANGE: ..."; a second run must log none but the
@@ -44,8 +47,8 @@ SB_PASS = os.environ.get("SEEDBOX_PASSWORD", "")
 SB_MAX_ACTIVE = int(os.environ.get("SEEDBOX_MAX_ACTIVE_DOWNLOADS", "3"))
 
 FILTER_NAME = "TorrentLeech freeleech race"
+ENABLED = os.environ.get("AUTOBRR_FILTER_ENABLED", "true").lower() == "true"
 FILTER = {
-    "enabled": os.environ.get("AUTOBRR_FILTER_ENABLED", "true").lower() == "true",
     "freeleech": True,
     "match_categories": os.environ.get("AUTOBRR_CATEGORIES", "Movies*,TV*,Animation*"),
     "except_categories": "Movies :: Cam,Movies :: TS/TC",
@@ -230,7 +233,8 @@ def action(client_id):
 def filt(tl, client_id):
     _, have = call("filters")
     cur = next((f for f in have or [] if f.get("name") == FILTER_NAME), None)
-    if cur is None:
+    created = cur is None
+    if created:
         # The web form's create body: these lists are NOT NULL columns.
         _, cur = call("filters", "POST", {"name": FILTER_NAME, "enabled": False,
                                           "resolutions": [], "codecs": [], "sources": [],
@@ -255,11 +259,16 @@ def filt(tl, client_id):
              if (full.get(k) if full.get(k) is not None else type(v)()) != v]
     if mine is None or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags", "enabled")):
         drift.append("action")
+    # A read omits enabled=false, so `want` keeps the picker's setting as read.
+    want["enabled"] = bool(full.get("enabled"))
+    if created or (not ENABLED and want["enabled"]):
+        want["enabled"] = ENABLED
+        drift.append("enabled")
     if drift:
         call(f"filters/{full['id']}", "PUT", want)
         change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
                f"{FILTER['match_categories']}, {FILTER['min_size']}..{FILTER['max_size']}, "
-               f"{FILTER['max_downloads']}/hour, enabled={FILTER['enabled']}, "
+               f"{FILTER['max_downloads']}/hour, enabled={want['enabled']}, "
                f"to {CLIENT_NAME} as {CATEGORY}/{TAGS}")
     else:
         log(f"OK: filter {FILTER_NAME!r} as declared")
