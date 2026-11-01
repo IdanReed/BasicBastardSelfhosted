@@ -153,6 +153,8 @@ verified = set()       # (target, hash) pairs whose private status has been conf
 seen_guids = set()     # releases already judged, to fetch each .torrent once
 seeded_home = set()    # hashes a non-rotating target holds complete and verified
 no_handoff = set()     # seedbox hashes not to hand off: no longer freeleech, or refused
+unregistered = {}      # (target, hash) -> passes in a row the tracker disowned it
+UNREGISTERED = re.compile(r"unregistered|not registered", re.I)
 
 
 def log(level, msg):
@@ -423,6 +425,38 @@ def rebind_listener(t, status):
     t.call("app/setPreferences", {"json": json.dumps({"listen_port": port})})
     t.log("WARN", f"firewalled two passes running - bounced listen port {port} to re-open "
                   "its listeners (a VPN reconnect drops the tunnel's)")
+
+
+def drop_unregistered(t):
+    """Delete (with data) picks every tracker calls unregistered, two passes
+    running: TorrentLeech deletes some releases minutes after announcing them,
+    and such a torrent can neither download nor seed — it only holds disk
+    that in-flight accounting reserves for it. A deleted torrent carries no
+    seeding obligation."""
+    gone = []
+    for x in t.mine():
+        key = (t.name, x["hash"])
+        rows = [] if x.get("tracker") else [  # "" = no working tracker
+            r for r in t.call(f"torrents/trackers?hash={x['hash']}")
+            if not r["url"].startswith("** [")]
+        if not rows or not all(UNREGISTERED.search(r.get("msg") or "") for r in rows):
+            unregistered.pop(key, None)
+            continue
+        unregistered[key] = unregistered.get(key, 0) + 1
+        if unregistered[key] >= 2:
+            gone.append(x)
+    if not gone:
+        return
+    if DRY_RUN:
+        for x in gone:
+            t.log("PICK", f"(dry run) would remove unregistered {x['name'][:70]}")
+        return
+    t.call("torrents/delete", {"hashes": "|".join(x["hash"] for x in gone), "deleteFiles": "true"})
+    for x in gone:
+        unregistered.pop((t.name, x["hash"]), None)
+        t.log("REMOVE", f"{x['name'][:70]} — unregistered on the tracker (deleted there), "
+                        f"{x['progress'] * 100:.0f}% downloaded, frees {gb(x['size'])}")
+    t.torrents = [x for x in t.torrents if x not in gone]
 
 
 def pending(t):
@@ -921,6 +955,7 @@ def run_once(targets):
             for tor in t.mine():
                 if (t.name, tor["hash"]) not in verified:
                     verify(t, tor)
+            drop_unregistered(t)
             stats(t)
             live.append(t)
         except Exception as e:  # noqa: BLE001
