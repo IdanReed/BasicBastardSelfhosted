@@ -80,6 +80,14 @@ PROWLARR = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
 # is a Prowlarr SQLite write, and its "database is locked" failures bench the
 # indexer. Prowlarr stays the fallback.
 TL_RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
+# autobrr feeds the seedbox blind to its disk; the picker switches autobrr's
+# filter off while the seedbox cannot place its largest grab, and back on once
+# rotation frees the room.
+AUTOBRR_URL = os.environ.get("AUTOBRR_URL", "").rstrip("/")
+AUTOBRR_USER = os.environ.get("AUTOBRR_USER", "idan")
+AUTOBRR_PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
+AUTOBRR_FILTER = os.environ.get("AUTOBRR_FILTER", "TorrentLeech freeleech race")
+AUTOBRR_NEED = env_num("AUTOBRR_NEED_GB", 100) * 1e9
 PROWLARR_KEY = os.environ["PROWLARR_API_KEY"]
 NTFY_URL = os.environ.get("NTFY_URL", "http://ntfy/media")
 # The freeleech-only copy media-init adds (every result a candidate), else the
@@ -648,6 +656,38 @@ def pick(targets, indexer_id, indexer_name):
                     verify(t, tor)
 
 
+def autobrr_gate(t):
+    """Enable autobrr's filter only while the target it feeds can place a grab
+    of AUTOBRR_NEED bytes."""
+    if not AUTOBRR_URL or placeholder(AUTOBRR_PASSWORD):
+        return
+    placeable = t.free - pending(t) - t.min_free
+    want = placeable >= AUTOBRR_NEED
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    def call(path, method="GET", body=None):
+        req = urllib.request.Request(f"{AUTOBRR_URL}/api/{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json"})
+        with op.open(req, timeout=30) as r:
+            raw = r.read()
+        return json.loads(raw) if raw else None
+    try:
+        call("auth/login", "POST", {"username": AUTOBRR_USER, "password": AUTOBRR_PASSWORD,
+                                    "remember_me": False})
+        f = next((x for x in call("filters") or [] if x.get("name") == AUTOBRR_FILTER), None)
+        if f is None or bool(f.get("enabled")) == want:
+            return
+        if DRY_RUN:
+            t.log("PICK", f"(dry run) would turn autobrr's filter {'on' if want else 'off'}")
+            return
+        call(f"filters/{f['id']}/enabled", "PUT", {"enabled": want})
+        t.log("OK", f"autobrr filter {'ON' if want else 'OFF'}: {gb(max(placeable, 0))} placeable "
+                    f"(needs {gb(AUTOBRR_NEED)})")
+    except Exception as e:  # noqa: BLE001
+        t.log("WARN", f"could not gate autobrr ({type(e).__name__}: {e})")
+
+
 def run_once(targets):
     open(HEARTBEAT, "w").close()
     live = []
@@ -659,6 +699,8 @@ def run_once(targets):
                 if tor["hash"] not in verified:
                     verify(t, tor)
             stats(t)
+            if t.name == "seedbox":
+                autobrr_gate(t)
             live.append(t)
         except Exception as e:  # noqa: BLE001
             t.log("WARN", f"unreachable this pass ({type(e).__name__}: {e})")

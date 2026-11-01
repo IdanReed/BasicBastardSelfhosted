@@ -764,6 +764,11 @@ services:
       - QBIT_WEBUI_USER=${QBIT_WEBUI_USER:-}
       - QBIT_WEBUI_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
       - TL_RSS_KEY=${TORRENTLEECH_RSS_KEY:-}
+      # autobrr's filter is on only while the seedbox can place a grab this big
+      # (its filter's largest).
+      - AUTOBRR_URL=http://autobrr:7474
+      - AUTOBRR_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
+      - AUTOBRR_NEED_GB=100
       - NTFY_URL=http://ntfy/media
       - RATIO_DRY_RUN=false
       # autobrr races fresh releases within seconds; the picker polls for the

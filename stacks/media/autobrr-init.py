@@ -191,7 +191,10 @@ def client():
           "username": SB_USER, "password": SB_PASS,
           "settings": {"basic": {"auth": True, "username": SB_USER, "password": SB_PASS},
                        "rules": {"enabled": True, "max_active_downloads": SB_MAX_ACTIVE,
-                                 "ignore_slow_torrents": True,
+                                 # Count every active download: an errored
+                                 # (disk-full) one runs at 0 B/s, so "ignore
+                                 # slow" let the cap be passed indefinitely.
+                                 "ignore_slow_torrents": False,
                                  "ignore_slow_torrents_condition": "MAX_DOWNLOADS_REACHED",
                                  "download_speed_threshold": 500,
                                  "upload_speed_threshold": 0}}}
