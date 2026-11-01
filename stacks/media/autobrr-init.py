@@ -11,9 +11,13 @@ autobrr's REST API (the same calls its web UI makes):
   2. the TorrentLeech indexer with the RSS key, and its IRC network:
      irc.torrentleech.org:7021 (TLS), #tlannounces, nick TL_NICK, NickServ only
      when TL_NICKSERV_PASSWORD is set
-  3. the seedbox's qBittorrent as the only download client, with autobrr's
-     own active-download rule
-  4. one filter: FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
+  3. each seedbox's qBittorrent (SEEDBOX_*, SEEDBOX2_*) as a download client,
+     with autobrr's own active-download rule
+  4. one filter per seedbox, sending only to it: autobrr tries filters by
+     priority and stops at the first whose action is accepted (a full client
+     rejects, and the next filter gets the release) — so a release lands on
+     ONE box and our boxes never trade it between themselves. Each filter:
+     FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
      telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
      category tagged `ratio-picker` — so ratio-picker.py verifies each
      torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
@@ -41,12 +45,27 @@ PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
 RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
 NICK = os.environ.get("TL_NICK", "").strip()
 NICKSERV = os.environ.get("TL_NICKSERV_PASSWORD", "")
-SB_URL = os.environ.get("SEEDBOX_QBIT_URL", "").rstrip("/")
-SB_USER = os.environ.get("SEEDBOX_USERNAME", "").strip()
-SB_PASS = os.environ.get("SEEDBOX_PASSWORD", "")
-SB_MAX_ACTIVE = int(os.environ.get("SEEDBOX_MAX_ACTIVE_DOWNLOADS", "3"))
 
-FILTER_NAME = "TorrentLeech freeleech race"
+
+def boxes():
+    """The seedboxes with a real login, as ratio-picker.py reads them: name,
+    URL ({user} expanded), login, active-download cap and filter priority."""
+    out = []
+    for prefix in ("SEEDBOX", "SEEDBOX2"):
+        user = os.environ.get(f"{prefix}_USERNAME", "").strip()
+        password = os.environ.get(f"{prefix}_PASSWORD", "")
+        url = os.environ.get(f"{prefix}_QBIT_URL", "").strip().rstrip("/").replace("{user}", user)
+        if not url or placeholder(user) or placeholder(password):
+            continue
+        name = os.environ.get(f"{prefix}_NAME", "").strip() or prefix.lower()
+        out.append({"name": name, "url": url, "user": user, "pass": password,
+                    "max_active": int(os.environ.get(f"{prefix}_MAX_ACTIVE_DOWNLOADS", "3")),
+                    "priority": int(os.environ.get(f"{prefix}_PRIORITY", "1")),
+                    # ratio-picker.py's autobrr_filter() names them alike.
+                    "filter": "TorrentLeech freeleech race"
+                              + ("" if name == "seedbox" else f" ({name})")})
+    return out
+
 ENABLED = os.environ.get("AUTOBRR_FILTER_ENABLED", "true").lower() == "true"
 FILTER = {
     "freeleech": True,
@@ -56,7 +75,6 @@ FILTER = {
     "max_size": os.environ.get("AUTOBRR_MAX_SIZE", "100 GB"),
     "max_downloads": int(os.environ.get("AUTOBRR_MAX_DOWNLOADS_PER_HOUR", "2")),
     "max_downloads_unit": "HOUR",
-    "priority": 0,
     "delay": 0,
 }
 # Filter fields typed []string server-side (internal/domain/filter.go).
@@ -64,7 +82,6 @@ LIST_FIELDS = ("announce_types", "origins", "except_origins", "bonus", "resoluti
                "codecs", "sources", "containers", "match_hdr", "except_hdr", "match_other",
                "except_other", "match_release_types", "formats", "quality", "media",
                "match_language", "except_language")
-CLIENT_NAME = "seedbox"
 CATEGORY, TAGS = "ratio", "ratio-picker,autobrr"
 
 jar = http.cookiejar.CookieJar()
@@ -188,12 +205,13 @@ def ensure_irc():
     irc_network(d["irc"])
 
 
-def client():
-    dc = {"name": CLIENT_NAME, "type": "QBITTORRENT", "enabled": True, "host": SB_URL,
-          "port": 0, "tls": SB_URL.startswith("https"), "tls_skip_verify": False,
-          "username": SB_USER, "password": SB_PASS,
-          "settings": {"basic": {"auth": True, "username": SB_USER, "password": SB_PASS},
-                       "rules": {"enabled": True, "max_active_downloads": SB_MAX_ACTIVE,
+def client(box):
+    name, url, cap = box["name"], box["url"], box["max_active"]
+    dc = {"name": name, "type": "QBITTORRENT", "enabled": True, "host": url,
+          "port": 0, "tls": url.startswith("https"), "tls_skip_verify": False,
+          "username": box["user"], "password": box["pass"],
+          "settings": {"basic": {"auth": True, "username": box["user"], "password": box["pass"]},
+                       "rules": {"enabled": True, "max_active_downloads": cap,
                                  # Count every active download: an errored
                                  # (disk-full) one runs at 0 B/s, so "ignore
                                  # slow" let the cap be passed indefinitely.
@@ -203,24 +221,24 @@ def client():
                                  "upload_speed_threshold": 0}}}
     call("downloaders/test", "POST", dc)
     _, have = call("downloaders")
-    cur = next((c for c in have or [] if c.get("name") == CLIENT_NAME), None)
+    cur = next((c for c in have or [] if c.get("name") == name), None)
     if cur is None:
         _, cur = call("downloaders", "POST", dc)
-        change(f"added the {CLIENT_NAME} qBittorrent ({SB_URL}), max {SB_MAX_ACTIVE} active")
+        change(f"added the {name} qBittorrent, max {cap} active")
         return cur
     # Credentials are masked on read, so they are written every run; the
     # rule is compared.
     rules = (cur.get("settings") or {}).get("rules") or {}
     call("downloaders", "PUT", dict(dc, id=cur["id"]))
-    if rules.get("max_active_downloads") != SB_MAX_ACTIVE or not rules.get("enabled"):
-        change(f"{CLIENT_NAME}: active-download rule set to {SB_MAX_ACTIVE}")
+    if rules.get("max_active_downloads") != cap or not rules.get("enabled"):
+        change(f"{name}: active-download rule set to {cap}")
     else:
-        log(f"OK: {CLIENT_NAME} client present (credentials rewritten)")
+        log(f"OK: {name} client present (credentials rewritten)")
     return cur
 
 
-def action(client_id):
-    return {"name": CLIENT_NAME, "type": "QBITTORRENT", "enabled": True, "client_id": client_id,
+def action(name, client_id):
+    return {"name": name, "type": "QBITTORRENT", "enabled": True, "client_id": client_id,
             "category": CATEGORY, "tags": TAGS, "paused": False, "ignore_rules": False,
             "skip_hash_check": False, "first_last_piece_prio": False, "content_layout": "",
             "priority": "", "save_path": "", "download_path": "", "limit_upload_speed": 0,
@@ -230,7 +248,8 @@ def action(client_id):
             "webhook_method": "", "webhook_data": "", "webhook_headers": []}
 
 
-def filt(tl, client_id):
+def filt(tl, box, client_id):
+    FILTER_NAME, name = box["filter"], box["name"]
     _, have = call("filters")
     cur = next((f for f in have or [] if f.get("name") == FILTER_NAME), None)
     created = cur is None
@@ -245,19 +264,23 @@ def filt(tl, client_id):
     for k in LIST_FIELDS:
         if full.get(k) is None:
             full[k] = []
-    want = dict(full, **FILTER)
+    declared = dict(FILTER, priority=box["priority"])
+    want = dict(full, **declared)
     want["indexers"] = [{"id": tl["id"], "name": tl["name"], "identifier": tl["identifier"]}]
-    acts = [a for a in (full.get("actions") or []) if a.get("name") != CLIENT_NAME]
-    mine = next((a for a in (full.get("actions") or []) if a.get("name") == CLIENT_NAME), None)
-    act = action(client_id)
+    acts = full.get("actions") or []
+    mine = next((a for a in acts if a.get("name") == name), None)
+    act = action(name, client_id)
     if mine:
         act["id"] = mine["id"]
         act["filter_id"] = full["id"]
-    want["actions"] = acts + [act]
+    # Its own box only: a second action would land the release on two of our
+    # boxes, which would then trade it between themselves.
+    want["actions"] = [act]
     # A read omits zero values too: compare a missing one as its type's zero.
-    drift = [k for k, v in FILTER.items()
+    drift = [k for k, v in declared.items()
              if (full.get(k) if full.get(k) is not None else type(v)()) != v]
-    if mine is None or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags", "enabled")):
+    if (mine is None or len(acts) != 1
+            or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags", "enabled"))):
         drift.append("action")
     # A read omits enabled=false, so `want` keeps the picker's setting as read.
     want["enabled"] = bool(full.get("enabled"))
@@ -268,15 +291,15 @@ def filt(tl, client_id):
         call(f"filters/{full['id']}", "PUT", want)
         change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
                f"{FILTER['match_categories']}, {FILTER['min_size']}..{FILTER['max_size']}, "
-               f"{FILTER['max_downloads']}/hour, enabled={want['enabled']}, "
-               f"to {CLIENT_NAME} as {CATEGORY}/{TAGS}")
+               f"{FILTER['max_downloads']}/hour, priority {box['priority']}, "
+               f"enabled={want['enabled']}, to {name} as {CATEGORY}/{TAGS}")
     else:
         log(f"OK: filter {FILTER_NAME!r} as declared")
 
 
 def main():
-    if placeholder(RSS_KEY) or placeholder(SB_USER) or placeholder(SB_PASS) or not SB_URL or not NICK:
-        log("OK: the TorrentLeech RSS key, the seedbox login or the nick is still unset - "
+    if placeholder(RSS_KEY) or not boxes() or not NICK:
+        log("OK: the TorrentLeech RSS key, every seedbox login or the nick is still unset - "
             "nothing to declare")
         return
     if placeholder(PASSWORD):
@@ -285,8 +308,9 @@ def main():
     session()
     tl = indexer()
     ensure_irc()
-    dc = client()
-    filt(tl, dc["id"])
+    for box in boxes():
+        dc = client(box)
+        filt(tl, box, dc["id"])
     log("done")
 
 

@@ -794,11 +794,17 @@ services:
       # No size budget: picks rank by demand (upload per GB tracks it), so the
       # limits are download slots and real disk, kept this far from full.
       - RATIO_MIN_FREE_GB=3000
-      # seedbox: picked first, and rotates (see ratio-picker.py). Its 5 TB/month
-      # traffic allowance is raced through on purpose; past it the host
-      # throttles the box until the reset. Set SEEDBOX_EXPIRES to the rental's
-      # end date: five days ahead it warns of torrents still under 1:1 and
-      # hands every one of them off to home.
+      # The TorrentLeech account is VIP, which is exempt from hit-and-run: a
+      # seedbox rotates out any finished torrent for a better one and hands
+      # nothing off. Set false if that status lapses.
+      - TL_HNR_EXEMPT=true
+      # Seedboxes: raced before home, highest PRIORITY first (autobrr tries
+      # their filters in the same order), and they rotate (see
+      # ratio-picker.py).
+      # seedbox (seedit4.me): its 5 TB/month traffic allowance is raced
+      # through on purpose; past it the host throttles the box until the
+      # reset. SEEDBOX_EXPIRES (the rental's end date) warns five days ahead.
+      - SEEDBOX_PRIORITY=1
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
@@ -820,6 +826,21 @@ services:
       - SEEDBOX_MIN_FREE_GB=50
       # Hand-offs download at full speed at home, beside its focused picks.
       - SEEDBOX_HANDOFF_MAX_ACTIVE=2
+      # pulsed (Pulsed Media PMSS): qBittorrent under the login's own path,
+      # behind the same basic auth. Tuned like the first until measured.
+      - SEEDBOX2_NAME=pulsed
+      - SEEDBOX2_PRIORITY=2
+      - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
+      - SEEDBOX2_USERNAME=${SEEDBOX2_USERNAME:-}
+      - SEEDBOX2_PASSWORD=${SEEDBOX2_PASSWORD:-}
+      - SEEDBOX2_MIN_LEECHERS=5
+      - SEEDBOX2_MIN_DEMAND=0.8
+      - SEEDBOX2_MAX_AGE_HOURS=8
+      - SEEDBOX2_MAX_ADDS_PER_RUN=4
+      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=6
+      - SEEDBOX2_DL_LIMIT_MIB=100
+      - SEEDBOX2_ASYNC_IO_THREADS=8
+      - SEEDBOX2_MIN_FREE_GB=50
     volumes:
       - ./ratio-picker.py:/app/ratio-picker.py:ro
     networks:
@@ -874,11 +895,18 @@ services:
       - TL_RSS_KEY=${TORRENTLEECH_RSS_KEY:-}
       - TL_NICK=Amendable4408
       - TL_NICKSERV_PASSWORD=${TORRENTLEECH_NICKSERV_PASSWORD:-}
+      # One client and filter per seedbox; these match ratio-picker's.
+      - SEEDBOX_PRIORITY=1
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
-      # Matches ratio-picker's SEEDBOX_MAX_ACTIVE_DOWNLOADS.
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=6
+      - SEEDBOX2_NAME=pulsed
+      - SEEDBOX2_PRIORITY=2
+      - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
+      - SEEDBOX2_USERNAME=${SEEDBOX2_USERNAME:-}
+      - SEEDBOX2_PASSWORD=${SEEDBOX2_PASSWORD:-}
+      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=6
       # The filter: freeleech is fixed in the script; these are the tunables.
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true

@@ -3,9 +3,12 @@
 releases, and seeds them forever, on one or two qBittorrents.
 
 Clients ("targets"), in priority order:
-  seedbox  a rented seedbox's qBittorrent behind swizzin's basic auth
-           (SEEDBOX_QBIT_URL + SEEDBOX_USERNAME/PASSWORD; off while either
-           credential is a changeme placeholder). Serves only TorrentLeech, so
+  seedbox  rented seedboxes' qBittorrents behind basic auth (SEEDBOX_* and
+           SEEDBOX2_*: URL, login, tunables; each off while its login is a
+           changeme placeholder), highest <PREFIX>_PRIORITY first. Each has
+           its own autobrr filter, so a release lands on one box only — two
+           of our boxes in one swarm would trade it between themselves. Each
+           serves only TorrentLeech, so
            the picker also holds DHT, PeX and LSD off for the whole client,
            with its download cap and disk threads (SEEDBOX_DL_LIMIT_MIB,
            SEEDBOX_ASYNC_IO_THREADS): its shared disk cannot write a full-speed
@@ -16,6 +19,8 @@ Clients ("targets"), in priority order:
            whose swarm demand is clearly lower — and only ones that already met
            TorrentLeech's per-torrent minimum: 1:1, or ROTATE_MIN_SEED_DAYS of
            seeding. Never one that met neither: that would be a hit-and-run.
+           With TL_HNR_EXEMPT (a VIP account) every finished torrent has met
+           it, and the hand-offs below never run.
            HANDS OFF: while the box has no room for a race, its quietest
            torrents still under that minimum go to home too — home downloads
            them from the swarm, only when TorrentLeech still lists them
@@ -107,7 +112,8 @@ TL_RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
 AUTOBRR_URL = os.environ.get("AUTOBRR_URL", "").rstrip("/")
 AUTOBRR_USER = os.environ.get("AUTOBRR_USER", "idan")
 AUTOBRR_PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
-AUTOBRR_FILTER = os.environ.get("AUTOBRR_FILTER", "TorrentLeech freeleech race")
+# Each seedbox has its own filter, named by autobrr_filter() — autobrr-init.py
+# names them the same way.
 AUTOBRR_NEED = env_num("AUTOBRR_NEED_GB", 100) * 1e9
 # autobrr can grab several releases within one pass's interval: the gate
 # alone runs this often in between.
@@ -127,6 +133,9 @@ ROTATE_MIN_RATIO = 1.0   # TorrentLeech's per-torrent minimum; not configurable
 # The seeding-time alternative to 1:1. TorrentLeech sets it per user class;
 # 14 days sits above it — raise it, never lower it below the class's figure.
 ROTATE_MIN_SEED_DAYS = max(14.0, env_num("SEEDBOX_ROTATE_MIN_SEED_DAYS", 14))
+# A TorrentLeech VIP account is exempt from hit-and-run: any finished torrent
+# may rotate out, and nothing needs handing off. Set false if that lapses.
+HNR_EXEMPT = env_bool("TL_HNR_EXEMPT", False)
 SEEDBOX_EXPIRES = os.environ.get("SEEDBOX_EXPIRES", "").strip()
 # Hand-offs per pass, and how many may download at home at once — on top of
 # home's own picks: each one finished frees seedbox disk for a race.
@@ -216,11 +225,12 @@ class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
                  min_leechers, min_demand, max_age_h, rotate=False, tunnel=False,
-                 tuning=None):
+                 tuning=None, priority=0):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.tunnel, self.firewalled = tunnel, 0
+        self.priority = priority
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -275,25 +285,45 @@ class Target:
         return [t for t in self.torrents if TAG in (t.get("tags") or "").split(", ")]
 
 
+SEEDBOX_PREFIXES = ("SEEDBOX", "SEEDBOX2")
+
+
+def seedbox_name(prefix):
+    return os.environ.get(f"{prefix}_NAME", "").strip() or prefix.lower()
+
+
+def autobrr_filter(name):
+    """The autobrr filter feeding seedbox `name`; autobrr-init.py declares it."""
+    return "TorrentLeech freeleech race" + ("" if name == "seedbox" else f" ({name})")
+
+
 def targets_from_env():
+    """Seedboxes by priority (highest first — the picker fills them in that
+    order, and autobrr tries their filters in it), then home. A seedbox's
+    settings are <PREFIX>_*; one is off while its URL or login is unset."""
     out = []
-    sb_url = os.environ.get("SEEDBOX_QBIT_URL", "").strip()
-    sb_user = os.environ.get("SEEDBOX_USERNAME", "").strip()
-    sb_pass = os.environ.get("SEEDBOX_PASSWORD", "")
-    if sb_url and not placeholder(sb_user) and not placeholder(sb_pass):
+    for prefix in SEEDBOX_PREFIXES:
+        env = lambda k, d=None, cast=float: env_num(f"{prefix}_{k}", d, cast)  # noqa: E731
+        name = seedbox_name(prefix)
+        user = os.environ.get(f"{prefix}_USERNAME", "").strip()
+        password = os.environ.get(f"{prefix}_PASSWORD", "")
+        # {user} in the URL: a PMSS box's path carries the login name.
+        url = os.environ.get(f"{prefix}_QBIT_URL", "").strip().replace("{user}", user)
+        if not url or placeholder(user) or placeholder(password):
+            log("OK", f"{name} target off (no {prefix}_QBIT_URL, or its login is a placeholder)")
+            continue
         out.append(Target(
-            "seedbox", sb_url, sb_user, sb_pass, basic_auth=True, save_path=None,
-            private_only=True, rotate=True,
-            max_active=env_num("SEEDBOX_MAX_ACTIVE_DOWNLOADS", 3, int),
-            min_free_gb=env_num("SEEDBOX_MIN_FREE_GB", 50),
-            max_adds=env_num("SEEDBOX_MAX_ADDS_PER_RUN", 2, int),
-            min_leechers=env_num("SEEDBOX_MIN_LEECHERS", 5, int),
-            min_demand=env_num("SEEDBOX_MIN_DEMAND", 0.8),
-            max_age_h=env_num("SEEDBOX_MAX_AGE_HOURS", 8),
-            tuning={"dl_limit": int(env_num("SEEDBOX_DL_LIMIT_MIB", 0) * 1048576),
-                    "async_io_threads": env_num("SEEDBOX_ASYNC_IO_THREADS", 8, int)}))
-    else:
-        log("OK", "seedbox target off (no SEEDBOX_QBIT_URL, or its login is a placeholder)")
+            name, url, user, password, basic_auth=True, save_path=None,
+            private_only=True, rotate=True, priority=env("PRIORITY", 1, int),
+            max_active=env("MAX_ACTIVE_DOWNLOADS", 3, int),
+            min_free_gb=env("MIN_FREE_GB", 50),
+            max_adds=env("MAX_ADDS_PER_RUN", 2, int),
+            min_leechers=env("MIN_LEECHERS", 5, int),
+            min_demand=env("MIN_DEMAND", 0.8),
+            max_age_h=env("MAX_AGE_HOURS", 8),
+            tuning={"dl_limit": int(env("DL_LIMIT_MIB", 0) * 1048576),
+                    "async_io_threads": env("ASYNC_IO_THREADS", 8, int)}))
+    out.sort(key=lambda t: -t.priority)
     out.append(Target(
         "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
         os.environ["QBIT_WEBUI_USER"], os.environ["QBIT_WEBUI_PASSWORD"],
@@ -519,7 +549,7 @@ def stats(t):
                    f"leechers {sum(x['num_leechs'] for x in mine)} | TorrentLeech overall: "
                    f"up {gb(sum(x['uploaded'] for x in tl))}, down {gb(sum(x['downloaded'] for x in tl))} "
                    f"(hand-grabbed, possibly counted: {gb(sum(x['downloaded'] for x in manual))})")
-    if t.rotate and SEEDBOX_EXPIRES:
+    if t.rotate and SEEDBOX_EXPIRES and not HNR_EXEMPT:
         left = (datetime.fromisoformat(SEEDBOX_EXPIRES).replace(tzinfo=timezone.utc)
                 - datetime.now(timezone.utc)).days
         under = [x for x in mine if x["ratio"] < ROTATE_MIN_RATIO]
@@ -586,6 +616,8 @@ def met_minimum(x):
     """Which way a torrent met TorrentLeech's per-torrent minimum, else None:
     1:1, ROTATE_MIN_SEED_DAYS seeded, or home seeding a complete copy on — the
     obligation is the account's, not the client's."""
+    if HNR_EXEMPT:
+        return "H&R-exempt account"
     if x["ratio"] >= ROTATE_MIN_RATIO:
         return "past 1:1"
     if x.get("seeding_time", 0) >= ROTATE_MIN_SEED_DAYS * 86400:
@@ -854,7 +886,8 @@ def autobrr_gate(t):
     try:
         call("auth/login", "POST", {"username": AUTOBRR_USER, "password": AUTOBRR_PASSWORD,
                                     "remember_me": False})
-        f = next((x for x in call("filters") or [] if x.get("name") == AUTOBRR_FILTER), None)
+        f = next((x for x in call("filters") or [] if x.get("name") == autobrr_filter(t.name)),
+                 None)
         if f is None or bool(f.get("enabled")) == want:
             return
         if DRY_RUN:
@@ -892,7 +925,10 @@ def ban(t, ip, why):
 def hand_off(src, dst, indexer_id):
     """Add to `dst` the quietest of `src`'s finished torrents still under the
     per-torrent minimum, while `src` has no room for an autobrr grab (or, five
-    days before SEEDBOX_EXPIRES, every one of them)."""
+    days before SEEDBOX_EXPIRES, every one of them). Never for an H&R-exempt
+    account: nothing is under a minimum."""
+    if HNR_EXEMPT:
+        return
     expiring = bool(SEEDBOX_EXPIRES) and (
         datetime.fromisoformat(SEEDBOX_EXPIRES).replace(tzinfo=timezone.utc)
         - datetime.now(timezone.utc)).days <= 5
