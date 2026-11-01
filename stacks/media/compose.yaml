@@ -763,6 +763,7 @@ services:
       - PROWLARR_API_KEY=${PROWLARR__AUTH__APIKEY:-}
       - QBIT_WEBUI_USER=${QBIT_WEBUI_USER:-}
       - QBIT_WEBUI_PASSWORD=${QBIT_WEBUI_PASSWORD:-}
+      - TL_RSS_KEY=${TORRENTLEECH_RSS_KEY:-}
       - NTFY_URL=http://ntfy/media
       - RATIO_DRY_RUN=false
       # autobrr races fresh releases within seconds; the picker polls for the

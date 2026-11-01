@@ -55,6 +55,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -74,6 +75,11 @@ def env_num(name, default, cast=float):
 
 
 PROWLARR = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
+# With the RSS key, a TorrentLeech .torrent is fetched from TorrentLeech itself
+# (as autobrr does), not through Prowlarr's /download proxy: every proxied grab
+# is a Prowlarr SQLite write, and its "database is locked" failures bench the
+# indexer. Prowlarr stays the fallback.
+TL_RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
 PROWLARR_KEY = os.environ["PROWLARR_API_KEY"]
 NTFY_URL = os.environ.get("NTFY_URL", "http://ntfy/media")
 # The freeleech-only copy media-init adds (every result a candidate), else the
@@ -484,6 +490,33 @@ def make_room(t, need, slot, below=None):
     return True
 
 
+def fetch_torrent(r):
+    tid = None
+    for field in ("infoUrl", "guid", "commentUrl"):
+        m = re.search(r"torrentleech\.org/torrent/(\d+)", r.get(field) or "")
+        if m:
+            tid = m.group(1)
+            break
+    if TL_RSS_KEY and not placeholder(TL_RSS_KEY) and tid:
+        url = f"https://www.torrentleech.org/rss/download/{tid}/{TL_RSS_KEY}/{tid}.torrent"
+        for attempt in (1, 2):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "ratio-picker"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    body = resp.read()
+                if body[:1] == b"d":
+                    return body
+                log("WARN", f"TorrentLeech returned no .torrent for {tid} - via Prowlarr instead")
+                break
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
+                if attempt == 2:
+                    log("WARN", f"TorrentLeech download of {tid} failed ({e}) - via Prowlarr instead")
+                else:
+                    time.sleep(10)
+    return prowlarr(urllib.parse.urlparse(r["downloadUrl"])._replace(
+        scheme="", netloc="").geturl(), raw=True)
+
+
 def search(indexer_id):
     # The newest page per category: TorrentLeech's mixed "latest" page is one
     # page of every category, mostly not Movies/TV. Two queries a pass.
@@ -577,8 +610,7 @@ def pick(targets, indexer_id, indexer_name):
         if dest is None:
             continue
         seen_guids.add(r["guid"])
-        raw = prowlarr(urllib.parse.urlparse(r["downloadUrl"])._replace(
-            scheme="", netloc="").geturl(), raw=True)
+        raw = fetch_torrent(r)
         h, private, size = torrent_facts(raw)
         if not private:
             log("ALERT", f"{desc}: the .torrent has NO private flag - refused")
