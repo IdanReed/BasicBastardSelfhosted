@@ -412,7 +412,8 @@ def prepare(t):
                         + (" (DHT/PeX/LSD off: it serves only private torrents)"
                            if t.private_only and {"dht", "pex", "lsd"} & drift.keys() else ""))
     t.torrents = t.call("torrents/info")
-    t.free = free_space(t)
+    state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+    t.free = free_space(t, state)
     if t.tunnel:
         rebind_listener(t, state.get("connection_status"))
         focus(t)
@@ -496,10 +497,11 @@ def drop_unregistered(t):
     t.torrents = [x for x in t.torrents if x not in gone]
 
 
-def free_space(t):
+def free_space(t, state=None):
     """Bytes free now: the filesystem's, or under a quota, the quota less what
     every torrent on the client has written so far."""
-    state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+    if state is None:
+        state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     free = state.get("free_space_on_disk") or 0
     if t.disk:
         written = sum((x.get("size") or 0) - (x.get("amount_left") or 0) for x in t.torrents)
