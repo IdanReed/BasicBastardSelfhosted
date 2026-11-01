@@ -16,6 +16,16 @@ Clients ("targets"), in priority order:
            whose swarm demand is clearly lower — and only ones that already met
            TorrentLeech's per-torrent minimum: 1:1, or ROTATE_MIN_SEED_DAYS of
            seeding. Never one that met neither: that would be a hit-and-run.
+           HANDS OFF: while the box has no room for a race, its quietest
+           torrents still under that minimum go to home too — home downloads
+           them from the swarm, only when TorrentLeech still lists them
+           freeleech (same size, freeleech flag), never from the seedbox
+           itself (home bans its address: a transfer between our own clients
+           is upload the tracker would credit for nothing), and seeds them for
+           good. Once home verifies a complete private copy, the seedbox's
+           copy counts as having met the minimum and may rotate out. Five days
+           before SEEDBOX_EXPIRES every torrent under the minimum is handed
+           off, quiet or not.
   home     this stack's qBittorrent (gluetun:8080), saving under
            /data/downloads/ratio: no arr imports it, probe-downloads skips it,
            ClamAV still scans it. DHT/PeX/LSD stay on here for the public path;
@@ -46,10 +56,9 @@ Every RATIO_INTERVAL_MINUTES:
      only the freshest while home also collects the long tail.
 
 On home the picker never removes a torrent and sets no ratio or time limit;
-on the seedbox it removes only torrents at or past 1:1. Neither can produce a
-hit-and-run. SEEDBOX_EXPIRES (a date) warns, five days ahead, of every seedbox
-torrent still under 1:1 — those must keep seeding somewhere before the box
-goes. RATIO_DRY_RUN=true logs every decision and adds nothing.
+on the seedbox it removes only torrents at or past 1:1, seeded 14 days, or
+seeded on by home. Neither can produce a hit-and-run. SEEDBOX_EXPIRES (a date) warns, five days ahead, of every seedbox
+torrent still under 1:1 and starts handing them all off. RATIO_DRY_RUN=true logs every decision and adds nothing.
 Logs are one line per event, `ratio-picker: LEVEL: [target] ...`, LEVEL in OK,
 PICK, ADD, REMOVE, SKIP, STATS, WARN, ALERT. Stdlib only.
 """
@@ -60,6 +69,7 @@ import http.cookiejar
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -108,6 +118,11 @@ ROTATE_MIN_RATIO = 1.0   # TorrentLeech's per-torrent minimum; not configurable
 # 14 days sits above it — raise it, never lower it below the class's figure.
 ROTATE_MIN_SEED_DAYS = max(14.0, env_num("SEEDBOX_ROTATE_MIN_SEED_DAYS", 14))
 SEEDBOX_EXPIRES = os.environ.get("SEEDBOX_EXPIRES", "").strip()
+# Hand-offs per pass, and how many may download at home at once — on top of
+# home's own picks: each one finished frees seedbox disk for a race.
+HANDOFF_PER_RUN = env_num("SEEDBOX_HANDOFF_PER_RUN", 2, int)
+HANDOFF_MAX_ACTIVE = env_num("SEEDBOX_HANDOFF_MAX_ACTIVE", 4, int)
+HANDOFF_TAG = "handoff"
 
 CATEGORY = "ratio"
 TAG = "ratio-picker"
@@ -122,8 +137,10 @@ DOWNLOADING = {"downloading", "metaDL", "forcedMetaDL", "queuedDL",
                "forcedDL", "checkingDL", "allocating"}
 
 halted = None          # reason string once a private-flag check fails
-verified = set()       # hashes whose private status has been confirmed
+verified = set()       # (target, hash) pairs whose private status has been confirmed
 seen_guids = set()     # releases already judged, to fetch each .torrent once
+seeded_home = set()    # hashes a non-rotating target holds complete and verified
+no_handoff = set()     # seedbox hashes not to hand off: no longer freeleech, or refused
 
 
 def log(level, msg):
@@ -217,7 +234,7 @@ class Target:
         if body == b"Fails." or not any("SID" in c.name for c in self.jar):
             raise RuntimeError(f"{self.name}: qBittorrent refused the WebUI login ({body[:40]!r})")
 
-    def call(self, path, data=None, content_type=None, retry=True):
+    def call(self, path, data=None, content_type=None, retry=True, raw=False):
         headers = dict(self.headers)
         payload = data
         if content_type:
@@ -231,8 +248,10 @@ class Target:
         except urllib.error.HTTPError as e:
             if e.code == 403 and retry:
                 self.login()
-                return self.call(path, data, content_type, retry=False)
+                return self.call(path, data, content_type, retry=False, raw=raw)
             raise
+        if raw:
+            return body
         try:
             return json.loads(body)
         except ValueError:
@@ -395,10 +414,10 @@ def verify(t, tor):
     real = [r for r in rows if not r["url"].startswith("** [")]
     tracker = "; ".join(f"status={r['status']} {r.get('msg') or ''}".strip() for r in real) or "none"
     if private and len(peers) == 3 and not leaks:
-        if tor["hash"] not in verified:
+        if (t.name, tor["hash"]) not in verified:
             t.log("OK", f"verified private: {tor['name'][:70]} — DHT/PeX/LSD disabled; "
                         f"tracker {tracker}")
-        verified.add(tor["hash"])
+        verified.add((t.name, tor["hash"]))
         return True
     if private and not leaks:
         t.log("OK", f"not yet verifiable: {tor['name'][:70]} lists {sorted(peers) or 'no'} "
@@ -490,15 +509,26 @@ def swarm_demand(x):
     return (x.get("num_incomplete") or 0) / ((x.get("num_complete") or 0) + 1)
 
 
+def met_minimum(x):
+    """Which way a torrent met TorrentLeech's per-torrent minimum, else None:
+    1:1, ROTATE_MIN_SEED_DAYS seeded, or home seeding a complete copy on — the
+    obligation is the account's, not the client's."""
+    if x["ratio"] >= ROTATE_MIN_RATIO:
+        return "past 1:1"
+    if x.get("seeding_time", 0) >= ROTATE_MIN_SEED_DAYS * 86400:
+        return f"seeded {x['seeding_time'] / 86400:.0f} days"
+    if x["hash"] in seeded_home:
+        return "home seeds it"
+    return None
+
+
 def make_room(t, need, slot, below=None):
     """Delete (with data) finished torrents that already met the per-torrent
-    minimum (1:1, or ROTATE_MIN_SEED_DAYS seeded) and, when `below` is given,
-    whose swarm demand is under it — lowest demand first — until `need` bytes
-    are free. Deletes nothing unless the whole amount can be freed."""
+    minimum (met_minimum) and, when `below` is given, whose swarm demand is
+    under it — lowest demand first — until `need` bytes are free. Deletes
+    nothing unless the whole amount can be freed."""
     cands = [x for x in t.mine() if x["progress"] >= 1 and x["hash"] not in slot["removed"]
-             and (x["ratio"] >= ROTATE_MIN_RATIO
-                  or x.get("seeding_time", 0) >= ROTATE_MIN_SEED_DAYS * 86400)
-             and (below is None or swarm_demand(x) < below)]
+             and met_minimum(x) and (below is None or swarm_demand(x) < below)]
     cands.sort(key=lambda x: (swarm_demand(x), x["upspeed"]))
     gone, freed = [], 0
     for x in cands:
@@ -516,13 +546,14 @@ def make_room(t, need, slot, below=None):
         t.call("torrents/delete", {"hashes": "|".join(x["hash"] for x in gone),
                                    "deleteFiles": "true"})
         for x in gone:
-            met = ("past 1:1" if x["ratio"] >= ROTATE_MIN_RATIO
-                   else f"seeded {x.get('seeding_time', 0) / 86400:.0f} days")
-            t.log("REMOVE", f"{x['name'][:70]} — ratio {x['ratio']:.2f} ({met}), swarm "
+            t.log("REMOVE", f"{x['name'][:70]} — ratio {x['ratio']:.2f} ({met_minimum(x)}), swarm "
                             f"demand {swarm_demand(x):.2f}, up {x['upspeed'] / 1048576:.1f} MiB/s, "
                             f"frees {gb(x['size'])}")
     slot["removed"].update(x["hash"] for x in gone)
     slot["avail"] += freed
+    if not DRY_RUN:
+        t.torrents = [x for x in t.torrents if x["hash"] not in slot["removed"]]
+        t.free += freed
     return True
 
 
@@ -690,6 +721,12 @@ def autobrr_gate(t):
     if not AUTOBRR_URL or placeholder(AUTOBRR_PASSWORD):
         return
     placeable = t.free - pending(t) - t.min_free
+    if placeable < AUTOBRR_NEED and t.rotate:
+        # autobrr cannot say in advance what it will race, so only torrents
+        # under half the demand the picker itself requires make way for it.
+        make_room(t, AUTOBRR_NEED - placeable, {"removed": set(), "avail": 0},
+                  below=t.min_demand / 2)
+        placeable = t.free - pending(t) - t.min_free
     want = placeable >= AUTOBRR_NEED
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -716,7 +753,85 @@ def autobrr_gate(t):
         t.log("WARN", f"could not gate autobrr ({type(e).__name__}: {e})")
 
 
+def still_freeleech(x, indexer_id):
+    """True when TorrentLeech lists a freeleech release of exactly this
+    torrent's size under its name: a download of it counts zero."""
+    q = re.sub(r"[._]", " ", re.sub(r"\.(mkv|mp4|avi|iso|m2ts)$", "", x["name"], flags=re.I))
+    found = prowlarr(f"/api/v1/search?query={urllib.parse.quote(q)}&indexerIds={indexer_id}"
+                     "&type=search&limit=50") or []
+    return any(r.get("size") == x["total_size"] and "freeleech" in (r.get("indexerFlags") or [])
+               for r in found)
+
+
+def ban(t, ip, why):
+    prefs = t.call("app/preferences")
+    banned = [b for b in (prefs.get("banned_IPs") or "").splitlines() if b.strip()]
+    if ip in banned:
+        return
+    if DRY_RUN:
+        t.log("PICK", f"(dry run) would ban {ip}: {why}")
+        return
+    t.call("app/setPreferences", {"json": json.dumps({"banned_IPs": "\n".join(banned + [ip])})})
+    t.log("OK", f"banned {ip}: {why}")
+
+
+def hand_off(src, dst, indexer_id):
+    """Add to `dst` the quietest of `src`'s finished torrents still under the
+    per-torrent minimum, while `src` has no room for an autobrr grab (or, five
+    days before SEEDBOX_EXPIRES, every one of them)."""
+    expiring = bool(SEEDBOX_EXPIRES) and (
+        datetime.fromisoformat(SEEDBOX_EXPIRES).replace(tzinfo=timezone.utc)
+        - datetime.now(timezone.utc)).days <= 5
+    if not expiring and src.free - pending(src) - src.min_free >= AUTOBRR_NEED:
+        return
+    at_dst = {x["hash"] for x in dst.torrents}
+    cands = sorted((x for x in src.mine() if x["progress"] >= 1 and not met_minimum(x)
+                    and x["hash"] not in at_dst and x["hash"] not in no_handoff
+                    and (expiring or swarm_demand(x) < src.min_demand / 2)),
+                   key=lambda x: (swarm_demand(x), x["upspeed"]))
+    if not cands:
+        return
+    ban(dst, socket.gethostbyname(urllib.parse.urlparse(src.url).hostname),
+        f"the {src.name}: hand-offs download from the swarm, never from our own box")
+    active = sum(HANDOFF_TAG in (x.get("tags") or "").split(", ") and x["progress"] < 1
+                 for x in dst.torrents)
+    space = dst.free - pending(dst) - dst.min_free
+    added = 0
+    for x in cands:
+        if added >= HANDOFF_PER_RUN or active + added >= HANDOFF_MAX_ACTIVE:
+            break
+        desc = (f"{x['name'][:70]} — {gb(x['total_size'])}, ratio {x['ratio']:.2f}, "
+                f"swarm demand {swarm_demand(x):.2f}")
+        if x["total_size"] > space:
+            src.log("SKIP", f"hand-off {desc}: {dst.name} has {gb(max(space, 0))} placeable")
+            continue
+        if not still_freeleech(x, indexer_id):
+            no_handoff.add(x["hash"])
+            src.log("SKIP", f"hand-off {desc}: TorrentLeech lists no freeleech release of its "
+                            f"size - {dst.name} would pay for it, so it seeds out its minimum here")
+            continue
+        raw = src.call(f"torrents/export?hash={x['hash']}", raw=True)
+        h, private, size = torrent_facts(raw)
+        if h != x["hash"] or not private:
+            no_handoff.add(x["hash"])
+            src.log("WARN", f"hand-off {desc}: exported .torrent is {h}, private={private} - refused")
+            continue
+        added += 1
+        if DRY_RUN:
+            src.log("PICK", f"(dry run) would hand off to {dst.name}: {desc}")
+            continue
+        body, ctype = multipart({"category": CATEGORY, "tags": f"{TAG},{HANDOFF_TAG}",
+                                 "autoTMM": "true"}, ("torrents", f"{h}.torrent", raw))
+        res = dst.call("torrents/add", body, content_type=ctype)
+        if not (res == "Ok." or (isinstance(res, dict) and res.get("success_count", 0) > 0)):
+            src.log("WARN", f"hand-off {desc}: {dst.name} did not add it ({res!r})")
+            continue
+        src.log("ADD", f"hand-off to {dst.name}: {desc}, private, {h}")
+        space -= size
+
+
 def run_once(targets):
+    global seeded_home
     open(HEARTBEAT, "w").close()
     live = []
     for t in targets:
@@ -724,11 +839,9 @@ def run_once(targets):
             t.login()
             prepare(t)
             for tor in t.mine():
-                if tor["hash"] not in verified:
+                if (t.name, tor["hash"]) not in verified:
                     verify(t, tor)
             stats(t)
-            if t.name == "seedbox":
-                autobrr_gate(t)
             live.append(t)
         except Exception as e:  # noqa: BLE001
             t.log("WARN", f"unreachable this pass ({type(e).__name__}: {e})")
@@ -737,8 +850,19 @@ def run_once(targets):
         return
     if not live:
         raise RuntimeError("no target reachable")
+    home = next((t for t in live if not t.rotate), None)
+    seeded_home = {x["hash"] for x in (home.torrents if home else [])
+                   if x["progress"] >= 1 and (home.name, x["hash"]) in verified}
     indexers = {i.get("name"): i for i in prowlarr("/api/v1/indexer") if i.get("enable")}
     name = next((n for n in INDEXERS if n in indexers), None)
+    for t in live:
+        if t.rotate:
+            if home and name:
+                try:
+                    hand_off(t, home, indexers[name]["id"])
+                except Exception as e:  # noqa: BLE001
+                    t.log("WARN", f"hand-off failed this pass ({type(e).__name__}: {e})")
+            autobrr_gate(t)
     if name is None:
         log("WARN", f"Prowlarr has none of {INDEXERS} enabled - nothing to pick from")
         return

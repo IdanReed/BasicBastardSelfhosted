@@ -792,7 +792,8 @@ services:
       # seedbox: picked first, and rotates (see ratio-picker.py). Its 5 TB/month
       # traffic allowance is raced through on purpose; past it the host
       # throttles the box until the reset. Set SEEDBOX_EXPIRES to the rental's
-      # end date for a five-day warning about torrents still under 1:1.
+      # end date: five days ahead it warns of torrents still under 1:1 and
+      # hands every one of them off to home.
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
