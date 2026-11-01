@@ -649,7 +649,9 @@ def multipart(fields, file):
 def pick(targets, indexer_id, indexer_name):
     room = {}
     for t in targets:
-        room[t.name] = {"active": sum(x["state"] in DOWNLOADING for x in t.mine()),
+        # Hand-offs have their own cap (SEEDBOX_HANDOFF_MAX_ACTIVE).
+        room[t.name] = {"active": sum(x["state"] in DOWNLOADING and HANDOFF_TAG not in
+                                      (x.get("tags") or "").split(", ") for x in t.mine()),
                         # What the disk can still take, after in-flight downloads
                         # finish and the reserve is kept.
                         "avail": t.free - pending(t) - t.min_free,
