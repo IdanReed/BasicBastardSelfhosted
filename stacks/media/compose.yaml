@@ -862,7 +862,7 @@ services:
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=6
       # The filter: freeleech is fixed in the script; these are the tunables.
       - AUTOBRR_FILTER_ENABLED=true
-      - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=2
+      - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=6
       - AUTOBRR_MIN_SIZE=1 GB
       - AUTOBRR_MAX_SIZE=100 GB
     volumes:
