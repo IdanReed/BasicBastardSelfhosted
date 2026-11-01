@@ -109,6 +109,9 @@ AUTOBRR_USER = os.environ.get("AUTOBRR_USER", "idan")
 AUTOBRR_PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
 AUTOBRR_FILTER = os.environ.get("AUTOBRR_FILTER", "TorrentLeech freeleech race")
 AUTOBRR_NEED = env_num("AUTOBRR_NEED_GB", 100) * 1e9
+# autobrr can grab several releases within one pass's interval: the gate
+# alone runs this often in between.
+GATE_INTERVAL = 60
 PROWLARR_KEY = os.environ["PROWLARR_API_KEY"]
 NTFY_URL = os.environ.get("NTFY_URL", "http://ntfy/media")
 # The freeleech-only copy media-init adds (every result a candidate), else the
@@ -803,7 +806,8 @@ def autobrr_gate(t):
         make_room(t, AUTOBRR_NEED - placeable, {"removed": set(), "avail": 0},
                   below=t.min_demand / 2)
         placeable = t.free - pending(t) - t.min_free
-    want = placeable >= AUTOBRR_NEED
+    # A halted picker stops autobrr too: both feed the box it found leaking.
+    want = placeable >= AUTOBRR_NEED and not halted
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     def call(path, method="GET", body=None):
@@ -967,7 +971,18 @@ def main():
                 ntfy("ratio-picker failing", f"three passes in a row: {e}")
         if "--once" in sys.argv:
             return
-        time.sleep(INTERVAL)
+        deadline = time.time() + INTERVAL
+        while time.time() < deadline:
+            time.sleep(max(0, min(GATE_INTERVAL, deadline - time.time())))
+            for t in targets:
+                if t.rotate:
+                    try:
+                        t.torrents = t.call("torrents/info")
+                        state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+                        t.free = state.get("free_space_on_disk") or 0
+                        autobrr_gate(t)
+                    except Exception as e:  # noqa: BLE001
+                        t.log("WARN", f"gate check failed ({type(e).__name__}: {e})")
 
 
 if __name__ == "__main__":
