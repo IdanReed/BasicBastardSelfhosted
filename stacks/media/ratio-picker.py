@@ -225,12 +225,13 @@ class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
                  min_leechers, min_demand, max_age_h, rotate=False, tunnel=False,
-                 tuning=None, priority=0):
+                 tuning=None, priority=0, disk_gb=0):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.tunnel, self.firewalled = tunnel, 0
         self.priority = priority
+        self.disk = disk_gb * 1e9  # 0: the filesystem's free space is the limit
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -315,6 +316,9 @@ def targets_from_env():
         out.append(Target(
             name, url, user, password, basic_auth=True, save_path=None,
             private_only=True, rotate=True, priority=env("PRIORITY", 1, int),
+            # A shared box's filesystem reports the whole server's free space;
+            # DISK_GB is the account's quota.
+            disk_gb=env("DISK_GB", 0),
             max_active=env("MAX_ACTIVE_DOWNLOADS", 3, int),
             min_free_gb=env("MIN_FREE_GB", 50),
             max_adds=env("MAX_ADDS_PER_RUN", 2, int),
@@ -408,8 +412,7 @@ def prepare(t):
                         + (" (DHT/PeX/LSD off: it serves only private torrents)"
                            if t.private_only and {"dht", "pex", "lsd"} & drift.keys() else ""))
     t.torrents = t.call("torrents/info")
-    state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
-    t.free = state.get("free_space_on_disk") or 0
+    t.free = free_space(t)
     if t.tunnel:
         rebind_listener(t, state.get("connection_status"))
         focus(t)
@@ -491,6 +494,17 @@ def drop_unregistered(t):
         t.log("REMOVE", f"{x['name'][:70]} — unregistered on the tracker (deleted there), "
                         f"{x['progress'] * 100:.0f}% downloaded, frees {gb(x['size'])}")
     t.torrents = [x for x in t.torrents if x not in gone]
+
+
+def free_space(t):
+    """Bytes free now: the filesystem's, or under a quota, the quota less what
+    every torrent on the client has written so far."""
+    state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+    free = state.get("free_space_on_disk") or 0
+    if t.disk:
+        written = sum((x.get("size") or 0) - (x.get("amount_left") or 0) for x in t.torrents)
+        free = min(free, t.disk - written)
+    return free
 
 
 def pending(t):
@@ -1053,8 +1067,7 @@ def main():
                 if t.rotate:
                     try:
                         t.torrents = t.call("torrents/info")
-                        state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
-                        t.free = state.get("free_space_on_disk") or 0
+                        t.free = free_space(t)
                         autobrr_gate(t)
                     except Exception as e:  # noqa: BLE001
                         t.log("WARN", f"gate check failed ({type(e).__name__}: {e})")

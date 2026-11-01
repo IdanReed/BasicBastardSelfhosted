@@ -841,6 +841,9 @@ services:
       - SEEDBOX2_DL_LIMIT_MIB=100
       - SEEDBOX2_ASYNC_IO_THREADS=8
       - SEEDBOX2_MIN_FREE_GB=50
+      # The account's disk quota (4563 GB; 5704 GB hard): its filesystem
+      # reports the whole server's free space.
+      - SEEDBOX2_DISK_GB=4500
     volumes:
       - ./ratio-picker.py:/app/ratio-picker.py:ro
     networks:
