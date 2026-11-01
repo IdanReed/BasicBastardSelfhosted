@@ -804,10 +804,13 @@ services:
       # More slots split the same capped write rate; the cap, not the slot
       # count, protects the reads uploads need.
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=6
-      # Its shared disk queues hundreds of jobs when it writes several
-      # full-speed downloads, and uploads starve for reads: cap the download
-      # rate and give qBittorrent more disk threads.
-      - SEEDBOX_DL_LIMIT_MIB=20
+      # A race is won in its download: a grab still downloading when the
+      # swarm's seedboxes have finished ends near 0.1-0.3, one done in minutes
+      # near 1:1. But writing several downloads at 300+ MiB/s queues hundreds
+      # of jobs on its shared disk and starves the reads uploads need: cap
+      # the rate well above one race's need and give qBittorrent more disk
+      # threads.
+      - SEEDBOX_DL_LIMIT_MIB=100
       - SEEDBOX_ASYNC_IO_THREADS=8
       - SEEDBOX_MIN_FREE_GB=50
     volumes:
