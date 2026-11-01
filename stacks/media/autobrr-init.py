@@ -132,7 +132,15 @@ def indexer():
     _, have = call("indexer")
     tl = next((i for i in have or [] if i.get("identifier") == "torrentleech"), None)
     if tl:
-        log("OK: TorrentLeech indexer present")
+        # The RSS key is masked on read, so it is written every run: a key
+        # corrected in sops would otherwise never reach an existing indexer.
+        call(f"indexer/{tl['id']}", "PUT", {
+            "id": tl["id"], "name": tl["name"], "identifier": tl["identifier"],
+            "identifier_external": tl.get("identifier_external") or tl["name"],
+            "enabled": True, "implementation": tl.get("implementation") or "irc",
+            "base_url": tl.get("base_url") or "", "use_proxy": False, "proxy_id": 0,
+            "settings": {"rsskey": RSS_KEY}})
+        log("OK: TorrentLeech indexer present (RSS key rewritten)")
         return tl
     _, schema = call("indexer/schema")
     d = next(i for i in schema if i.get("identifier") == "torrentleech")

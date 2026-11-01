@@ -331,7 +331,12 @@ else:
 # Everything seeds indefinitely: no ratio or seeding-time limit, upload and
 # torrent slots high enough that no finished torrent waits queued, and a
 # global upload cap (100 MiB/s, about 90% of the line's measured 926 Mbit/s
-# upload, so a full uplink still leaves room) as the only brake.
+# upload, so a full uplink still leaves room) as the only brake on upload.
+#
+# Downloads are capped at 30 MiB/s: everything rides one VPN tunnel, and
+# hundreds of torrent connections pulling 70+ MiB/s through it filled its
+# queue — 25% loss, round trips tripled, uploads collapsed to a few hundred
+# KB/s. At 30 the tunnel stays loss-free and upload ran 3.5x higher.
 # Radarr's "remove completed" never fires while nothing stops seeding. Upload
 # slots are fixed at 20 a torrent (the default 4 serves a handful of a fresh
 # release's leechers). Not rate-based (upload_slots_behavior 1): that opens a
@@ -348,6 +353,7 @@ QBIT_LIMITS = {
     "connection_speed": 100,
     "dont_count_slow_torrents": True,
     "up_limit": 100 * 1024 * 1024,
+    "dl_limit": 30 * 1024 * 1024,
     "max_ratio_enabled": False,
     "max_seeding_time_enabled": False,
     "max_inactive_seeding_time_enabled": False,
