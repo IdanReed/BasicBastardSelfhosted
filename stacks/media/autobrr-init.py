@@ -308,9 +308,18 @@ def main():
     session()
     tl = indexer()
     ensure_irc()
+    failed = []
     for box in boxes():
-        dc = client(box)
-        filt(tl, box, dc["id"])
+        try:
+            dc = client(box)
+            filt(tl, box, dc["id"])
+        except RuntimeError as e:
+            # One box down (its client not running, a login refused) must not
+            # leave the others undeclared; its filter is left as it was.
+            log(f"WARN: {box['name']}: {e}"[:400])
+            failed.append(box["name"])
+    if failed:
+        fatal(f"not declared: {', '.join(failed)} - the next deploy retries")
     log("done")
 
 
