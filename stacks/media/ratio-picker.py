@@ -620,6 +620,29 @@ def fetch_torrent(r):
         scheme="", netloc="").geturl(), raw=True)
 
 
+def live_swarm(r, raw, h):
+    """`r` with the tracker's own seeder and leecher counts, from a scrape of
+    the .torrent's announce URL — read-only: it joins no swarm. TorrentLeech's
+    listing lags a fresh release by minutes, in which seedboxes racing it
+    from IRC turn 1 seeder into 60. `r` itself when the scrape fails."""
+    ann = (bdecode(raw)[0].get(b"announce") or b"").decode(errors="replace")
+    if "/announce" not in ann:
+        return r
+    url = (ann.replace("/announce", "/scrape", 1) + ("&" if "?" in ann else "?")
+           + "info_hash=" + urllib.parse.quote(bytes.fromhex(h)))
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ratio-picker"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            st = (bdecode(resp.read())[0].get(b"files") or {}).get(bytes.fromhex(h))
+    except (urllib.error.URLError, TimeoutError, ValueError, IndexError) as e:
+        # Never the URL: it carries the passkey.
+        log("WARN", f"scrape failed ({type(e).__name__}) - judging by the listing")
+        return r
+    if not st:
+        return r
+    return dict(r, seeders=st.get(b"complete", 0), leechers=st.get(b"incomplete", 0))
+
+
 def search(indexer_id):
     # The newest page per category: TorrentLeech's mixed "latest" page is one
     # page of every category, mostly not Movies/TV. Two queries a pass.
@@ -692,38 +715,53 @@ def pick(targets, indexer_id, indexer_name):
               + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
 
     have = {x["hash"] for t in targets for x in t.torrents}
+
+    def fits(t, r, space=True, slots=True):
+        slot = room[t.name]
+        return (demand(r) >= t.min_demand and age_h(r, newest) <= t.max_age_h
+                and (r.get("leechers") or 0) >= t.min_leechers
+                and (not slots or (slot["added"] < t.max_adds
+                                   and slot["active"] + slot["added"] < t.max_active))
+                and (not space or r["size"] <= slot["avail"]))
+
     for r in ok:
-        desc = (f"{r['title'][:70]} — {gb(r['size'])}, S={r.get('seeders')} "
-                f"L={r.get('leechers')}, demand {demand(r):.1f}")
         if r["guid"] in seen_guids:
             continue
-        def fits(t, space=True):
-            slot = room[t.name]
-            return (slot["added"] < t.max_adds
-                    and demand(r) >= t.min_demand and age_h(r, newest) <= t.max_age_h
-                    and (r.get("leechers") or 0) >= t.min_leechers
-                    and slot["active"] + slot["added"] < t.max_active
-                    and (not space or r["size"] <= slot["avail"]))
-        dest = next((t for t in open_targets if fits(t)), None)
-        if dest is None:
-            # A rotating target makes room for a release no target fits, by
-            # evicting only torrents whose swarm demand is under half of it:
-            # an eviction must raise the expected return, not just churn.
-            dest = next((t for t in open_targets if t.rotate and fits(t, space=False)
-                         and make_room(t, r["size"] - room[t.name]["avail"], room[t.name],
-                                       below=demand(r) / 2)), None)
-        if dest is None:
+        # The listing's counts filter cheaply; the live swarm decides.
+        if not any(fits(t, r, space=False) for t in open_targets):
             continue
-        seen_guids.add(r["guid"])
         raw = fetch_torrent(r)
         h, private, size = torrent_facts(raw)
+        live = live_swarm(r, raw, h)
+        desc = (f"{r['title'][:70]} — {gb(size)}, S={live.get('seeders')} "
+                f"L={live.get('leechers')}, demand {demand(live):.1f}"
+                + (f" (listed S={r.get('seeders')} L={r.get('leechers')})" if live is not r else ""))
         if not private:
+            seen_guids.add(r["guid"])
             log("ALERT", f"{desc}: the .torrent has NO private flag - refused")
             ntfy("ratio-picker refused a torrent", f"{r['title']}: no private flag")
             continue
         if h in have:
+            seen_guids.add(r["guid"])
             log("SKIP", f"{desc}: already on a target")
             continue
+        # Against every target, not only those open this pass: a release one
+        # of them would still want is judged again once it has room.
+        if not any(fits(t, live, space=False, slots=False) for t in targets):
+            seen_guids.add(r["guid"])
+            log("SKIP", f"{desc}: its live swarm no longer qualifies")
+            continue
+        dest = next((t for t in open_targets if fits(t, live)), None)
+        if dest is None:
+            # A rotating target makes room for a release no target fits, by
+            # evicting only torrents whose swarm demand is under half of it:
+            # an eviction must raise the expected return, not just churn.
+            dest = next((t for t in open_targets if t.rotate and fits(t, live, space=False)
+                         and make_room(t, size - room[t.name]["avail"], room[t.name],
+                                       below=demand(live) / 2)), None)
+        if dest is None:
+            continue  # out of slots or space: judged again next pass
+        seen_guids.add(r["guid"])
         assert "freeleech" in r["indexerFlags"]
         slot = room[dest.name]
         if DRY_RUN:

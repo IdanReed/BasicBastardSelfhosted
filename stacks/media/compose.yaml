@@ -783,11 +783,12 @@ services:
       - RATIO_MIN_LEECHERS=2
       - RATIO_MIN_DEMAND=0.5
       - RATIO_MAX_AGE_HOURS=48
-      # Up to 15 picks download at once, so the link stays full whatever each
+      # Up to 20 picks download at once, so the link stays full whatever each
       # swarm supplies, but only the 3 most wanted at full speed: the rest
-      # trickle until one leads (see ratio-picker.py).
+      # trickle until one leads (see ratio-picker.py), and a trickling
+      # backlog must not lock fresh picks out.
       - RATIO_MAX_ADDS_PER_RUN=5
-      - RATIO_MAX_ACTIVE_DOWNLOADS=15
+      - RATIO_MAX_ACTIVE_DOWNLOADS=20
       - RATIO_FOCUS_DOWNLOADS=3
       - RATIO_TRICKLE_KIB=256
       # No size budget: picks rank by demand (upload per GB tracks it), so the
