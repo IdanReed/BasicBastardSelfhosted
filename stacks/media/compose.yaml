@@ -777,15 +777,19 @@ services:
       # Shared filters.
       - RATIO_MIN_TORRENT_GB=0.3
       - RATIO_MIN_SEEDERS=1
-      # home: this stack's qBittorrent. Disk and bandwidth are plentiful and it
-      # seeds forever, so it also collects the long tail.
+      # home: this stack's qBittorrent. Disk is plentiful and it seeds
+      # forever, but its link is the VPN tunnel's: a swarm with five seeders
+      # per leecher pays a slow peer nothing, however long it seeds.
       - RATIO_MIN_LEECHERS=2
-      - RATIO_MIN_DEMAND=0.1
+      - RATIO_MIN_DEMAND=0.5
       - RATIO_MAX_AGE_HOURS=48
-      # Slots, not disk, are the throttle; 6 left two thirds of the link idle
-      # (swarms, not the line, set each download's speed).
+      # Up to 15 picks download at once, so the link stays full whatever each
+      # swarm supplies, but only the 3 most wanted at full speed: the rest
+      # trickle until one leads (see ratio-picker.py).
       - RATIO_MAX_ADDS_PER_RUN=5
       - RATIO_MAX_ACTIVE_DOWNLOADS=15
+      - RATIO_FOCUS_DOWNLOADS=3
+      - RATIO_TRICKLE_KIB=256
       # No size budget: picks rank by demand (upload per GB tracks it), so the
       # limits are download slots and real disk, kept this far from full.
       - RATIO_MIN_FREE_GB=3000
@@ -813,6 +817,8 @@ services:
       - SEEDBOX_DL_LIMIT_MIB=100
       - SEEDBOX_ASYNC_IO_THREADS=8
       - SEEDBOX_MIN_FREE_GB=50
+      # Hand-offs download at full speed at home, beside its focused picks.
+      - SEEDBOX_HANDOFF_MAX_ACTIVE=2
     volumes:
       - ./ratio-picker.py:/app/ratio-picker.py:ro
     networks:

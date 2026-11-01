@@ -34,6 +34,13 @@ Clients ("targets"), in priority order:
            listening on it again: peers' connections are refused and only the
            ones it dials upload. Two passes in a row reporting "firewalled"
            bounce its listen port, which re-opens every listener.
+           Its download link is the VPN tunnel's, capped well below the line,
+           and a pick earns only if it finishes while its swarm still wants
+           it: so only the RATIO_FOCUS_DOWNLOADS picks whose swarms want them
+           most, and every hand-off, download at full speed; the rest trickle
+           (RATIO_TRICKLE_KIB) until one of them leads. Spread evenly, a dozen
+           picks each crawled for hours and finished after the leechers had
+           gone.
 
 Every RATIO_INTERVAL_MINUTES:
   1. Verifies every torrent it added, on every target: qBittorrent must report
@@ -123,6 +130,8 @@ SEEDBOX_EXPIRES = os.environ.get("SEEDBOX_EXPIRES", "").strip()
 HANDOFF_PER_RUN = env_num("SEEDBOX_HANDOFF_PER_RUN", 2, int)
 HANDOFF_MAX_ACTIVE = env_num("SEEDBOX_HANDOFF_MAX_ACTIVE", 4, int)
 HANDOFF_TAG = "handoff"
+FOCUS = env_num("RATIO_FOCUS_DOWNLOADS", 3, int)
+TRICKLE = int(env_num("RATIO_TRICKLE_KIB", 256) * 1024)
 
 CATEGORY = "ratio"
 TAG = "ratio-picker"
@@ -201,12 +210,12 @@ def prowlarr(path, raw=False, timeout=120, tries=3):
 class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
-                 min_leechers, min_demand, max_age_h, rotate=False, rebind=False,
+                 min_leechers, min_demand, max_age_h, rotate=False, tunnel=False,
                  tuning=None):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
-        self.rebind, self.firewalled = rebind, 0
+        self.tunnel, self.firewalled = tunnel, 0
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -283,7 +292,7 @@ def targets_from_env():
     out.append(Target(
         "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
         os.environ["QBIT_WEBUI_USER"], os.environ["QBIT_WEBUI_PASSWORD"],
-        basic_auth=False, save_path="/data/downloads/ratio", private_only=False, rebind=True,
+        basic_auth=False, save_path="/data/downloads/ratio", private_only=False, tunnel=True,
         max_active=env_num("RATIO_MAX_ACTIVE_DOWNLOADS", 1, int),
         min_free_gb=env_num("RATIO_MIN_FREE_GB", 3000),
         max_adds=env_num("RATIO_MAX_ADDS_PER_RUN", 1, int),
@@ -362,8 +371,35 @@ def prepare(t):
     t.torrents = t.call("torrents/info")
     state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     t.free = state.get("free_space_on_disk") or 0
-    if t.rebind:
+    if t.tunnel:
         rebind_listener(t, state.get("connection_status"))
+        focus(t)
+
+
+def focus(t):
+    """Full speed for the FOCUS unfinished picks with the highest swarm
+    demand and for every hand-off (each finished one frees seedbox disk);
+    TRICKLE for the rest. Re-ranked every pass."""
+    dl = [x for x in t.mine() if x["progress"] < 1]
+    hand = [x for x in dl if HANDOFF_TAG in (x.get("tags") or "").split(", ")]
+    races = sorted((x for x in dl if x not in hand), key=swarm_demand, reverse=True)
+    want = {x["hash"]: 0 for x in hand + races[:FOCUS]}
+    want.update({x["hash"]: TRICKLE for x in races[FOCUS:]})
+    now = {x["hash"]: max(x.get("dl_limit") or 0, 0) for x in dl}
+    change = {h: v for h, v in want.items() if now[h] != v}
+    if not change:
+        return
+    names = {x["hash"]: f"{x['name'][:40]} ({swarm_demand(x):.2f})" for x in dl}
+    lead = [names[h] for h, v in change.items() if v == 0]
+    back = [names[h] for h, v in change.items() if v]
+    if DRY_RUN:
+        t.log("PICK", f"(dry run) would focus {lead or 'none'}, trickle {back or 'none'}")
+        return
+    for limit in {v for v in change.values()}:
+        t.call("torrents/setDownloadLimit", {"hashes": "|".join(
+            h for h, v in change.items() if v == limit), "limit": limit})
+    t.log("OK", f"download focus (swarm demand): full speed {lead or 'unchanged'}; "
+                f"trickle {TRICKLE // 1024} KiB/s {back or 'unchanged'}")
 
 
 def rebind_listener(t, status):
