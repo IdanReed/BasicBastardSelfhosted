@@ -539,6 +539,18 @@ def rebind_listener(t, status):
                   "its listeners (a VPN reconnect drops the tunnel's)")
 
 
+def tracker_rows(t, h):
+    """The torrent's real trackers (not the DHT/PeX/LSD rows)."""
+    return [r for r in t.call(f"torrents/trackers?hash={h}") if not r["url"].startswith("** [")]
+
+
+def registered(t, x):
+    """True once a tracker accepts the torrent (a row reports Working). An
+    empty `tracker` rules it out cheaply, but a non-empty one proves nothing:
+    qBittorrent 5.1+ names a tracker there while it refuses the torrent."""
+    return bool(x.get("tracker")) and any(r["status"] == 2 for r in tracker_rows(t, x["hash"]))
+
+
 def drop_unregistered(t):
     """Picks every tracker calls unregistered: re-announced each pass, so one
     TorrentLeech registers late starts at once instead of at the client's next
@@ -549,9 +561,9 @@ def drop_unregistered(t):
     gone, waiting = [], []
     for x in t.mine():
         key = (t.name, x["hash"])
-        rows = [] if x.get("tracker") else [  # "" = no working tracker
-            r for r in t.call(f"torrents/trackers?hash={x['hash']}")
-            if not r["url"].startswith("** [")]
+        # A finished torrent registered once; an unfinished one is checked
+        # whatever `tracker` says (see registered()).
+        rows = [] if x.get("tracker") and x["progress"] >= 1 else tracker_rows(t, x["hash"])
         if not rows or not all(UNREGISTERED.search(r.get("msg") or "") for r in rows):
             unregistered.pop(key, None)
             continue
@@ -629,7 +641,7 @@ class Reannouncer(threading.Thread):
             if h in self.done:
                 continue
             age = now - x["added_on"]
-            if x.get("tracker"):  # a working tracker: registered
+            if registered(t, x):
                 self.done[h] = x["added_on"]
                 w = self.waiting.pop(h, None)
                 if not self.first:
@@ -674,8 +686,7 @@ class Reannouncer(threading.Thread):
     def check(self, h, w):
         """A tracker asking us to slow down drops that grab to the late
         cadence."""
-        msgs = [r.get("msg") or "" for r in self.t.call(f"torrents/trackers?hash={h}")
-                if not r["url"].startswith("** [")]
+        msgs = [r.get("msg") or "" for r in tracker_rows(self.t, h)]
         if not w["slow"] and any(SLOW_DOWN.search(m) for m in msgs):
             w["slow"] = True
             self.t.log("WARN", f"the tracker asks us to slow down ({'; '.join(msgs)[:120]}) - "
