@@ -232,7 +232,8 @@ class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
                  min_leechers, min_demand, max_age_h, rotate=False, tunnel=False,
-                 tuning=None, priority=0, disk_gb=0, traffic_tb=0, traffic_base_tb=0):
+                 tuning=None, priority=0, disk_gb=0, traffic_tb=0, traffic_base_tb=0,
+                 throttle_mbit=10):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
@@ -244,6 +245,11 @@ class Target:
         # plus download, less what it had moved before this period.
         self.traffic_quota, self.traffic_base = traffic_tb * 1e12, traffic_base_tb * 1e12
         self.traffic_used, self.over_quota = 0, False
+        # The host's throttle past the allowance; a box seen moving faster
+        # than twice it in the last half hour is not throttled, whatever our
+        # counter says (it counts differently from the host's).
+        self.throttle = throttle_mbit * 1e6 / 8
+        self.speeds = []  # (time, up + down bytes/s) samples
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -347,6 +353,7 @@ def targets_from_env():
             # (autobrr action off, no picks) until TRAFFIC_BASE_TB is moved
             # to the counter's value at the reset.
             traffic_tb=env("TRAFFIC_TB", 0), traffic_base_tb=env("TRAFFIC_BASE_TB", 0),
+            throttle_mbit=env("THROTTLE_MBIT", 10),
             max_active=env("MAX_ACTIVE_DOWNLOADS", 3, int),
             min_free_gb=env("MIN_FREE_GB", 50),
             max_adds=env("MAX_ADDS_PER_RUN", 2, int),
@@ -444,17 +451,9 @@ def prepare(t):
     t.torrents = t.call("torrents/info")
     state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     t.free = free_space(t, state)
-    if t.traffic_quota:
-        t.traffic_used = ((state.get("alltime_ul") or 0) + (state.get("alltime_dl") or 0)
-                          - t.traffic_base)
-        over = t.traffic_used >= t.traffic_quota
-        if over != t.over_quota:
-            t.log("WARN" if over else "OK",
-                  f"traffic {t.traffic_used / 1e12:.2f} of {t.traffic_quota / 1e12:.1f} TB: "
-                  + ("allowance spent - no more races here until it resets" if over
-                     else "within the allowance - racing"))
-        t.over_quota = over
+    check_quota(t, state)
     if t.tunnel:
+
         rebind_listener(t, state.get("connection_status"))
         focus(t)
 
@@ -537,6 +536,30 @@ def drop_unregistered(t):
         t.log("REMOVE", f"{x['name'][:70]} — unregistered on the tracker (deleted there), "
                         f"{x['progress'] * 100:.0f}% downloaded, frees {gb(x['size'])}")
     t.torrents = [x for x in t.torrents if x not in gone]
+
+
+def check_quota(t, state):
+    """Spent when our counter has reached the allowance AND the box has not
+    moved faster than twice its throttle in the last 30 minutes: the host's
+    own counter can lag ours, and racing a box it has not throttled is
+    upload thrown away."""
+    if not t.traffic_quota:
+        return
+    now = time.time()
+    t.speeds = [(ts, v) for ts, v in t.speeds if now - ts < 1800]
+    t.speeds.append((now, (state.get("up_info_speed") or 0) + (state.get("dl_info_speed") or 0)))
+    t.traffic_used = ((state.get("alltime_ul") or 0) + (state.get("alltime_dl") or 0)
+                      - t.traffic_base)
+    fast = max(v for _, v in t.speeds) > 2 * t.throttle
+    over = t.traffic_used >= t.traffic_quota and not fast
+    if over != t.over_quota:
+        t.log("WARN" if over else "OK",
+              f"traffic {t.traffic_used / 1e12:.2f} of {t.traffic_quota / 1e12:.1f} TB "
+              + ("and no faster than its throttle for 30 min: allowance spent - no more "
+                 "races here until it resets" if over else
+                 ("but still moving faster than its throttle: racing on" if fast
+                  else "within the allowance - racing")))
+    t.over_quota = over
 
 
 def free_space(t, state=None):
@@ -1152,7 +1175,9 @@ def main():
                 if t.rotate:
                     try:
                         t.torrents = t.call("torrents/info")
-                        t.free = free_space(t)
+                        state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
+                        t.free = free_space(t, state)
+                        check_quota(t, state)
                         autobrr_gate(t)
                     except Exception as e:  # noqa: BLE001
                         t.log("WARN", f"gate check failed ({type(e).__name__}: {e})")
