@@ -907,7 +907,9 @@ services:
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
       # Two races per box at once: a third would split the box's download cap,
-      # and a race is won by how fast it downloads.
+      # and a race is won by how fast it downloads. Past two, a box still
+      # takes a grab while it downloads under AUTOBRR_IDLE_BELOW_MIB in all —
+      # grabs waiting for a first seeder must not hold its slots.
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=2
       - SEEDBOX2_NAME=pulsed
       - SEEDBOX2_PRIORITY=1
@@ -919,6 +921,7 @@ services:
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true
       - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=6
+      - AUTOBRR_IDLE_BELOW_MIB=30
       - AUTOBRR_MIN_SIZE=1 GB
       - AUTOBRR_MAX_SIZE=100 GB
     volumes:

@@ -84,6 +84,10 @@ LIST_FIELDS = ("announce_types", "origins", "except_origins", "bonus", "resoluti
                "except_other", "match_release_types", "formats", "quality", "media",
                "match_language", "except_language")
 CATEGORY, TAGS = "ratio", "ratio-picker,autobrr"
+# A box at its active-download cap still takes a grab while its total
+# download is below this: torrents waiting for a first seeder sit at 0 B/s and
+# would otherwise hold the cap and lose a race on every box.
+IDLE_BELOW_KIB = int(float(os.environ.get("AUTOBRR_IDLE_BELOW_MIB", "30")) * 1024)
 
 jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -212,13 +216,13 @@ def client(box):
           "port": 0, "tls": url.startswith("https"), "tls_skip_verify": False,
           "username": box["user"], "password": box["pass"],
           "settings": {"basic": {"auth": True, "username": box["user"], "password": box["pass"]},
+                       # At the cap, autobrr compares the client's TOTAL
+                       # download speed (KiB/s) with the threshold. Disk is
+                       # ratio-picker's gate (every minute), not this rule's.
                        "rules": {"enabled": True, "max_active_downloads": cap,
-                                 # Count every active download: an errored
-                                 # (disk-full) one runs at 0 B/s, so "ignore
-                                 # slow" let the cap be passed indefinitely.
-                                 "ignore_slow_torrents": False,
+                                 "ignore_slow_torrents": True,
                                  "ignore_slow_torrents_condition": "MAX_DOWNLOADS_REACHED",
-                                 "download_speed_threshold": 500,
+                                 "download_speed_threshold": IDLE_BELOW_KIB,
                                  "upload_speed_threshold": 0}}}
     call("downloaders/test", "POST", dc)
     _, have = call("downloaders")
@@ -231,8 +235,11 @@ def client(box):
     # rule is compared.
     rules = (cur.get("settings") or {}).get("rules") or {}
     call("downloaders", "PUT", dict(dc, id=cur["id"]))
-    if rules.get("max_active_downloads") != cap or not rules.get("enabled"):
-        change(f"{name}: active-download rule set to {cap}")
+    if (rules.get("max_active_downloads") != cap or not rules.get("enabled")
+            or not rules.get("ignore_slow_torrents")
+            or rules.get("download_speed_threshold") != IDLE_BELOW_KIB):
+        change(f"{name}: at most {cap} active downloads, unless the box downloads "
+               f"under {IDLE_BELOW_KIB // 1024} MiB/s in all")
     else:
         log(f"OK: {name} client present (credentials rewritten)")
     return cur
