@@ -827,7 +827,7 @@ services:
       # Hand-offs download at full speed at home, beside its focused picks.
       - SEEDBOX_HANDOFF_MAX_ACTIVE=2
       # pulsed (Pulsed Media PMSS): qBittorrent under the login's own path,
-      # behind the same basic auth. Tuned like the first until measured.
+      # behind the same basic auth.
       - SEEDBOX2_NAME=pulsed
       - SEEDBOX2_PRIORITY=1
       - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
@@ -838,7 +838,9 @@ services:
       - SEEDBOX2_MAX_AGE_HOURS=8
       - SEEDBOX2_MAX_ADDS_PER_RUN=4
       - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=6
-      - SEEDBOX2_DL_LIMIT_MIB=100
+      # Its line does ~4 Gbit/s; its disk writes ~150 MB/s sustained, which
+      # reads for uploads share: just under that.
+      - SEEDBOX2_DL_LIMIT_MIB=130
       - SEEDBOX2_ASYNC_IO_THREADS=8
       - SEEDBOX2_MIN_FREE_GB=50
       # The account's disk quota (4563 GB; 5704 GB hard): its filesystem
