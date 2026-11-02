@@ -920,11 +920,12 @@ services:
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
-      # Two races per box at once: a third would split the box's download cap,
-      # and a race is won by how fast it downloads. Past two, a box still
-      # takes a grab while it downloads under AUTOBRR_IDLE_BELOW_MIB in all —
-      # grabs waiting for a first seeder must not hold its slots.
-      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=2
+      # Three races at once. Every box races the same grabs, so a grab this
+      # box refuses is usually refused by all of them; a missed race earns
+      # nothing, a third one only shares the download cap. Past three, a box
+      # still takes a grab while it downloads under AUTOBRR_IDLE_BELOW_MIB in
+      # all — grabs waiting for a first seeder must not hold its slots.
+      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=3
       # Past that, a box takes a grab while its download is under this, ~70%
       # of its own download cap (SEEDBOX*_DL_LIMIT_MIB on ratio-picker): a
       # grab costs a concurrent race only once the box's link is nearly full.
@@ -946,7 +947,7 @@ services:
       # and no grabs-per-hour cap (0): upload is limited by how many races
       # there are. What paces grabs is each one's cost on its box — disk
       # (ratio-picker's gate, rotating out the least wanted), download speed
-      # (two at once unless the box idles), traffic (its allowance).
+      # (a few at once unless the box idles), traffic (its allowance).
       - AUTOBRR_CATEGORIES=
       - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=0
       - AUTOBRR_IDLE_BELOW_MIB=30
