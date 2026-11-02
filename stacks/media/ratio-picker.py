@@ -5,10 +5,14 @@ releases, and seeds them forever, on one or two qBittorrents.
 Clients ("targets"), in priority order:
   seedbox  rented seedboxes' qBittorrents behind basic auth (SEEDBOX_* and
            SEEDBOX2_*: URL, login, tunables; each off while its login is a
-           changeme placeholder), highest <PREFIX>_PRIORITY first. Each has
-           its own autobrr filter, so a release lands on one box only — two
-           of our boxes in one swarm would trade it between themselves. Each
-           serves only TorrentLeech, so
+           changeme placeholder), highest <PREFIX>_PRIORITY first. autobrr
+           races every grab on every box with room (one filter, an action per
+           box — TorrentLeech allows downloading from several locations). Our
+           boxes must never trade between themselves, which would credit
+           upload for nothing: every client bans every seedbox's address
+           (resolved from its URL, plus <PREFIX>_PEER_IPS), and a torrent held
+           by two of our clients is checked each pass — one of our addresses
+           among its peers stops it and HALTS. Each serves only TorrentLeech, so
            the picker also holds DHT, PeX and LSD off for the whole client,
            with its download cap and disk threads (SEEDBOX_DL_LIMIT_MIB,
            SEEDBOX_ASYNC_IO_THREADS): its shared disk cannot write a full-speed
@@ -112,8 +116,7 @@ TL_RSS_KEY = os.environ.get("TL_RSS_KEY", "").strip()
 AUTOBRR_URL = os.environ.get("AUTOBRR_URL", "").rstrip("/")
 AUTOBRR_USER = os.environ.get("AUTOBRR_USER", "idan")
 AUTOBRR_PASSWORD = os.environ.get("AUTOBRR_PASSWORD", "")
-# Each seedbox has its own filter, named by autobrr_filter() — autobrr-init.py
-# names them the same way.
+# Each seedbox is one action on autobrr's shared filter (AUTOBRR_FILTER).
 AUTOBRR_NEED = env_num("AUTOBRR_NEED_GB", 100) * 1e9
 # autobrr can grab several releases within one pass's interval: the gate
 # alone runs this often in between.
@@ -231,6 +234,7 @@ class Target:
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
         self.tunnel, self.firewalled = tunnel, 0
         self.priority = priority
+        self.ips = set()  # a seedbox's own addresses, which every other client bans
         self.disk = disk_gb * 1e9  # 0: the filesystem's free space is the limit
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
@@ -293,9 +297,21 @@ def seedbox_name(prefix):
     return os.environ.get(f"{prefix}_NAME", "").strip() or prefix.lower()
 
 
-def autobrr_filter(name):
-    """The autobrr filter feeding seedbox `name`; autobrr-init.py declares it."""
-    return "TorrentLeech freeleech race" + ("" if name == "seedbox" else f" ({name})")
+# The shared filter autobrr-init.py declares; each box is one of its actions.
+AUTOBRR_FILTER = "TorrentLeech freeleech race"
+
+
+def peer_ips(prefix, url):
+    """The addresses a seedbox's peers see: its URL's host, resolved, and any
+    <PREFIX>_PEER_IPS (a box whose torrent traffic leaves from elsewhere)."""
+    ips = {x.strip() for x in os.environ.get(f"{prefix}_PEER_IPS", "").split(",") if x.strip()}
+    try:
+        host = urllib.parse.urlparse(url).hostname
+        ips |= {a[4][0] for a in socket.getaddrinfo(host, None)}
+    except OSError as e:
+        log("WARN", f"{prefix}: cannot resolve {url}'s host ({e}) - only {sorted(ips) or 'no'} "
+                    f"addresses to ban")
+    return ips
 
 
 def targets_from_env():
@@ -313,7 +329,7 @@ def targets_from_env():
         if not url or placeholder(user) or placeholder(password):
             log("OK", f"{name} target off (no {prefix}_QBIT_URL, or its login is a placeholder)")
             continue
-        out.append(Target(
+        box = Target(
             name, url, user, password, basic_auth=True, save_path=None,
             private_only=True, rotate=True, priority=env("PRIORITY", 1, int),
             # A shared box's filesystem reports the whole server's free space;
@@ -330,7 +346,9 @@ def targets_from_env():
             tuning={"dl_limit": int(env("DL_LIMIT_MIB", 0) * 1048576),
                     "async_io_threads": env("ASYNC_IO_THREADS", 8, int),
                     "max_uploads": -1, "max_uploads_per_torrent": -1,
-                    "max_connec": -1, "max_connec_per_torrent": -1}))
+                    "max_connec": -1, "max_connec_per_torrent": -1})
+        box.ips = peer_ips(prefix, url)
+        out.append(box)
     out.sort(key=lambda t: -t.priority)
     out.append(Target(
         "home", os.environ.get("QBIT_URL", "http://gluetun:8080"),
@@ -881,8 +899,8 @@ def pick(targets, indexer_id, indexer_name):
 
 
 def autobrr_gate(t):
-    """Enable autobrr's filter only while the target it feeds can place a grab
-    of AUTOBRR_NEED bytes."""
+    """Enable this box's action on autobrr's shared filter only while the box
+    can place a grab of AUTOBRR_NEED bytes."""
     if not AUTOBRR_URL or placeholder(AUTOBRR_PASSWORD):
         return
     placeable = t.free - pending(t) - t.min_free
@@ -906,15 +924,14 @@ def autobrr_gate(t):
     try:
         call("auth/login", "POST", {"username": AUTOBRR_USER, "password": AUTOBRR_PASSWORD,
                                     "remember_me": False})
-        f = next((x for x in call("filters") or [] if x.get("name") == autobrr_filter(t.name)),
-                 None)
-        if f is None or bool(f.get("enabled")) == want:
+        a = next((x for x in call("actions") or [] if x.get("name") == t.name), None)
+        if a is None or bool(a.get("enabled")) == want:
             return
         if DRY_RUN:
-            t.log("PICK", f"(dry run) would turn autobrr's filter {'on' if want else 'off'}")
+            t.log("PICK", f"(dry run) would turn autobrr's action {'on' if want else 'off'}")
             return
-        call(f"filters/{f['id']}/enabled", "PUT", {"enabled": want})
-        t.log("OK", f"autobrr filter {'ON' if want else 'OFF'}: {gb(max(placeable, 0))} placeable "
+        call(f"actions/{a['id']}/toggleEnabled", "PATCH")
+        t.log("OK", f"autobrr action {'ON' if want else 'OFF'}: {gb(max(placeable, 0))} placeable "
                     f"(needs {gb(AUTOBRR_NEED)})")
     except Exception as e:  # noqa: BLE001
         t.log("WARN", f"could not gate autobrr ({type(e).__name__}: {e})")
@@ -1000,6 +1017,40 @@ def hand_off(src, dst, indexer_id):
         space -= size
 
 
+def keep_apart(live):
+    """Every client bans every seedbox's addresses but its own; then each
+    torrent two of our clients hold is checked for one of our addresses among
+    its peers. A hit stops it everywhere but on one client and halts."""
+    global halted
+    ours = {ip: t.name for t in live for ip in t.ips}
+    for t in live:
+        for ip in sorted(ip for ip, name in ours.items() if name != t.name):
+            ban(t, ip, f"{ours[ip]}: our clients never trade between themselves")
+    holders = {}
+    for t in live:
+        for x in t.mine():
+            holders.setdefault(x["hash"], []).append((t, x))
+    for h, held in holders.items():
+        if len(held) < 2:
+            continue
+        for t, x in held:
+            peers = (t.call(f"sync/torrentPeers?hash={h}") or {}).get("peers") or {}
+            hit = sorted({p.get("ip") for p in peers.values()} & (set(ours) - t.ips))
+            if not hit:
+                continue
+            for other, _ in held[1:]:
+                try:
+                    other.call("torrents/stop", {"hashes": h})
+                except urllib.error.HTTPError:
+                    other.call("torrents/pause", {"hashes": h})
+            halted = (f"[{t.name}] {x['name'][:60]} peers with our own "
+                      f"{', '.join(ours[ip] for ip in hit)} ({', '.join(hit)}) — stopped on all "
+                      f"but {held[0][0].name}; picker and autobrr halted until restart")
+            log("ALERT", halted)
+            ntfy("ratio-picker HALTED", halted, priority="urgent")
+            return
+
+
 def run_once(targets):
     global seeded_home
     open(HEARTBEAT, "w").close()
@@ -1016,8 +1067,13 @@ def run_once(targets):
             live.append(t)
         except Exception as e:  # noqa: BLE001
             t.log("WARN", f"unreachable this pass ({type(e).__name__}: {e})")
+    if not halted and live:
+        keep_apart(live)
     if halted:
         log("ALERT", f"halted: {halted}")
+        for t in live:
+            if t.rotate:
+                autobrr_gate(t)  # turns its action off
         return
     if not live:
         raise RuntimeError("no target reachable")

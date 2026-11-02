@@ -798,14 +798,12 @@ services:
       # seedbox rotates out any finished torrent for a better one and hands
       # nothing off. Set false if that status lapses.
       - TL_HNR_EXEMPT=true
-      # Seedboxes: raced before home, highest PRIORITY first (autobrr tries
-      # their filters in the same order), and they rotate (see
-      # ratio-picker.py).
+      # Seedboxes: autobrr races every grab on every box with room, each box
+      # banning the others so they only trade with other peers; the picker
+      # fills them highest PRIORITY first; they rotate (see ratio-picker.py).
       # seedbox (seedit4.me): its 5 TB/month traffic allowance is raced
       # through on purpose; past it the host throttles the box until the
-      # reset. First while that allowance lasts (unused, it is lost at the
-      # reset; pulsed's traffic is unlimited) — swap the priorities once it
-      # is spent. SEEDBOX_EXPIRES (the rental's end date) warns five days ahead.
+      # reset. SEEDBOX_EXPIRES (the rental's end date) warns five days ahead.
       - SEEDBOX_PRIORITY=2
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
@@ -900,14 +898,14 @@ services:
       - TL_RSS_KEY=${TORRENTLEECH_RSS_KEY:-}
       - TL_NICK=Amendable4408
       - TL_NICKSERV_PASSWORD=${TORRENTLEECH_NICKSERV_PASSWORD:-}
-      # One client and filter per seedbox; names, URLs and priorities match
-      # ratio-picker's.
+      # One client per seedbox, each an action on one shared filter; names and
+      # URLs match ratio-picker's.
       - SEEDBOX_PRIORITY=2
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
-      # Two races per box: a third falls through to the other box at full
-      # download speed instead of splitting this box's cap.
+      # Two races per box at once: a third would split the box's download cap,
+      # and a race is won by how fast it downloads.
       - SEEDBOX_MAX_ACTIVE_DOWNLOADS=2
       - SEEDBOX2_NAME=pulsed
       - SEEDBOX2_PRIORITY=1

@@ -13,11 +13,12 @@ autobrr's REST API (the same calls its web UI makes):
      when TL_NICKSERV_PASSWORD is set
   3. each seedbox's qBittorrent (SEEDBOX_*, SEEDBOX2_*) as a download client,
      with autobrr's own active-download rule
-  4. one filter per seedbox, sending only to it: autobrr tries filters by
-     priority and stops at the first whose action is accepted (a full client
-     rejects, and the next filter gets the release) — so a release lands on
-     ONE box and our boxes never trade it between themselves. Each filter:
-     FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
+  4. one filter with an action per seedbox, so every box races every grab
+     (TorrentLeech allows downloading a torrent from several locations).
+     ratio-picker.py bans each box's address on the others and halts if two
+     of our boxes ever peer, so they only trade with other peers; it also owns
+     each action's on/off (its disk gate), which this never touches on an
+     existing action. The filter: FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
      telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
      category tagged `ratio-picker` — so ratio-picker.py verifies each
      torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
@@ -60,11 +61,11 @@ def boxes():
         name = os.environ.get(f"{prefix}_NAME", "").strip() or prefix.lower()
         out.append({"name": name, "url": url, "user": user, "pass": password,
                     "max_active": int(os.environ.get(f"{prefix}_MAX_ACTIVE_DOWNLOADS", "3")),
-                    "priority": int(os.environ.get(f"{prefix}_PRIORITY", "1")),
-                    # ratio-picker.py's autobrr_filter() names them alike.
-                    "filter": "TorrentLeech freeleech race"
-                              + ("" if name == "seedbox" else f" ({name})")})
+                    "priority": int(os.environ.get(f"{prefix}_PRIORITY", "1"))})
     return out
+
+
+FILTER_NAME = "TorrentLeech freeleech race"
 
 ENABLED = os.environ.get("AUTOBRR_FILTER_ENABLED", "true").lower() == "true"
 FILTER = {
@@ -248,8 +249,18 @@ def action(name, client_id):
             "webhook_method": "", "webhook_data": "", "webhook_headers": []}
 
 
-def filt(tl, box, client_id):
-    FILTER_NAME, name = box["filter"], box["name"]
+def drop_box_filters():
+    """Remove the per-box filters an earlier layout declared: they would race
+    a release a second time on a box the shared filter already sent it to."""
+    _, have = call("filters")
+    for f in have or []:
+        if f.get("name", "").startswith(FILTER_NAME + " ("):
+            call(f"filters/{f['id']}", "DELETE")
+            change(f"removed the per-box filter {f['name']!r}")
+
+
+def filt(tl, clients):
+    """`clients`: (box, client id) for every declared box."""
     _, have = call("filters")
     cur = next((f for f in have or [] if f.get("name") == FILTER_NAME), None)
     created = cur is None
@@ -264,24 +275,28 @@ def filt(tl, box, client_id):
     for k in LIST_FIELDS:
         if full.get(k) is None:
             full[k] = []
-    declared = dict(FILTER, priority=box["priority"])
+    declared = dict(FILTER, priority=1)
     want = dict(full, **declared)
     want["indexers"] = [{"id": tl["id"], "name": tl["name"], "identifier": tl["identifier"]}]
     acts = full.get("actions") or []
-    mine = next((a for a in acts if a.get("name") == name), None)
-    act = action(name, client_id)
-    if mine:
-        act["id"] = mine["id"]
-        act["filter_id"] = full["id"]
-    # Its own box only: a second action would land the release on two of our
-    # boxes, which would then trade it between themselves.
-    want["actions"] = [act]
+    names = {box["name"] for box, _ in clients}
+    want["actions"], drift = [], []
+    for box, client_id in clients:
+        mine = next((a for a in acts if a.get("name") == box["name"]), None)
+        act = action(box["name"], client_id)
+        if mine:
+            act["id"], act["filter_id"] = mine["id"], full["id"]
+            # The picker's disk gate owns on/off; a read omits enabled=false.
+            act["enabled"] = bool(mine.get("enabled"))
+        if mine is None or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags")):
+            drift.append(f"action {box['name']}")
+        want["actions"].append(act)
+    # Only our boxes' actions: anything else would race outside the gate.
+    if any(a.get("name") not in names for a in acts):
+        drift.append("foreign actions")
     # A read omits zero values too: compare a missing one as its type's zero.
-    drift = [k for k, v in declared.items()
-             if (full.get(k) if full.get(k) is not None else type(v)()) != v]
-    if (mine is None or len(acts) != 1
-            or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags", "enabled"))):
-        drift.append("action")
+    drift += [k for k, v in declared.items()
+              if (full.get(k) if full.get(k) is not None else type(v)()) != v]
     # A read omits enabled=false, so `want` keeps the picker's setting as read.
     want["enabled"] = bool(full.get("enabled"))
     if created or (not ENABLED and want["enabled"]):
@@ -291,8 +306,8 @@ def filt(tl, box, client_id):
         call(f"filters/{full['id']}", "PUT", want)
         change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
                f"{FILTER['match_categories']}, {FILTER['min_size']}..{FILTER['max_size']}, "
-               f"{FILTER['max_downloads']}/hour, priority {box['priority']}, "
-               f"enabled={want['enabled']}, to {name} as {CATEGORY}/{TAGS}")
+               f"{FILTER['max_downloads']}/hour, enabled={want['enabled']}, to "
+               f"{', '.join(sorted(names))} as {CATEGORY}/{TAGS}")
     else:
         log(f"OK: filter {FILTER_NAME!r} as declared")
 
@@ -308,16 +323,18 @@ def main():
     session()
     tl = indexer()
     ensure_irc()
-    failed = []
+    failed, clients = [], []
     for box in boxes():
         try:
-            dc = client(box)
-            filt(tl, box, dc["id"])
+            clients.append((box, client(box)["id"]))
         except RuntimeError as e:
             # One box down (its client not running, a login refused) must not
-            # leave the others undeclared; its filter is left as it was.
+            # leave the others undeclared; it keeps no action until it is back.
             log(f"WARN: {box['name']}: {e}"[:400])
             failed.append(box["name"])
+    if clients:
+        drop_box_filters()
+        filt(tl, clients)
     if failed:
         fatal(f"not declared: {', '.join(failed)} - the next deploy retries")
     log("done")
