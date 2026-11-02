@@ -825,7 +825,10 @@ def multipart(fields, file):
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
 
-def pick(targets, indexer_id, indexer_name):
+def pick(targets, indexer_id, indexer_name, everyone=None):
+    """`targets`: those reachable this pass. `everyone`: all of them — a
+    target unreachable this pass still holds what it last listed, and a pick
+    must not land a second copy of it on another of our clients."""
     room = {}
     for t in targets:
         # Hand-offs have their own cap (SEEDBOX_HANDOFF_MAX_ACTIVE).
@@ -871,7 +874,7 @@ def pick(targets, indexer_id, indexer_name):
     log("OK", f"{indexer_name}: {len(results)} releases, {len(ok)} eligible; rejected: "
               + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none"))
 
-    have = {x["hash"] for t in targets for x in t.torrents}
+    have = {x["hash"] for t in (everyone or targets) for x in t.torrents}
 
     def fits(t, r, space=True, slots=True):
         slot = room[t.name]
@@ -1143,7 +1146,7 @@ def run_once(targets):
     if name is None:
         log("WARN", f"Prowlarr has none of {INDEXERS} enabled - nothing to pick from")
         return
-    pick(live, indexers[name]["id"], name)
+    pick(live, indexers[name]["id"], name, everyone=targets)
 
 
 def main():
