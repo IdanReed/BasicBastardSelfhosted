@@ -842,10 +842,12 @@ services:
       - SEEDBOX2_MAX_AGE_HOURS=8
       - SEEDBOX2_MAX_ADDS_PER_RUN=4
       - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=6
-      # Its line does ~4 Gbit/s but its disk ~150 MB/s in all, reads and
-      # writes together: downloading 110-200 MiB/s queued 60-120 jobs at 1.5 s
-      # and starved every upload to under 1 MiB/s. About half the disk.
-      - SEEDBOX2_DL_LIMIT_MIB=70
+      # Its line does ~4 Gbit/s, but its disk is a shared host's (~150 MB/s
+      # quiet, far less under its neighbours): even 70 MiB/s of downloads
+      # queued 100-1100 jobs and starved uploads to ~2 MiB/s. It earns most
+      # seeding its long tail, so downloads get what the disk can spare.
+      - SEEDBOX2_DL_LIMIT_MIB=40
+      - SEEDBOX2_DISK_CACHE_MIB=1024
       - SEEDBOX2_ASYNC_IO_THREADS=8
       - SEEDBOX2_MIN_FREE_GB=50
       # The account's disk quota (4563 GB; 5704 GB hard): its filesystem
@@ -929,7 +931,7 @@ services:
       # cap), and a long pack the picker placed there can hold a slot for
       # hours: four, so it keeps racing.
       - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=4
-      - SEEDBOX2_IDLE_BELOW_MIB=50
+      - SEEDBOX2_IDLE_BELOW_MIB=28
       # The filter: freeleech is fixed in the script; these are the tunables.
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true

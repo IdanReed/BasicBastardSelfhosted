@@ -365,7 +365,11 @@ def targets_from_env():
             tuning={"dl_limit": int(env("DL_LIMIT_MIB", 0) * 1048576),
                     "async_io_threads": env("ASYNC_IO_THREADS", 8, int),
                     "max_uploads": -1, "max_uploads_per_torrent": -1,
-                    "max_connec": -1, "max_connec_per_torrent": -1})
+                    "max_connec": -1, "max_connec_per_torrent": -1,
+                    # libtorrent 1.2's own cache (MiB): batches writes, serves
+                    # a race's freshest pieces from RAM. Only where set.
+                    **({"disk_cache": env("DISK_CACHE_MIB", 0, int)}
+                       if env("DISK_CACHE_MIB", 0, int) else {})})
         box.ips = peer_ips(prefix, url)
         out.append(box)
     out.sort(key=lambda t: -t.priority)
