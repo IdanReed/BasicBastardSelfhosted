@@ -314,7 +314,7 @@ def filt(tl, clients):
         change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
                f"{FILTER['match_categories'] or 'any category'}, "
                f"{FILTER['min_size']}..{FILTER['max_size']}, "
-               f"{FILTER['max_downloads']}/hour, enabled={want['enabled']}, to "
+               f"{FILTER['max_downloads'] or 'unlimited'}/hour, enabled={want['enabled']}, to "
                f"{', '.join(sorted(names))} as {CATEGORY}/{TAGS}")
     else:
         log(f"OK: filter {FILTER_NAME!r} as declared")

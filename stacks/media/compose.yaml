@@ -924,11 +924,13 @@ services:
       # The filter: freeleech is fixed in the script; these are the tunables.
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true
-      # Every freeleech category (a seedbox only stores and seeds the bytes):
-      # upload is limited by how many races there are, not by disk. Each box's
-      # disk gate and two-download rule hold the pace.
+      # Every freeleech category (a seedbox only stores and seeds the bytes)
+      # and no grabs-per-hour cap (0): upload is limited by how many races
+      # there are. What paces grabs is each one's cost on its box — disk
+      # (ratio-picker's gate, rotating out the least wanted), download speed
+      # (two at once unless the box idles), traffic (its allowance).
       - AUTOBRR_CATEGORIES=
-      - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=15
+      - AUTOBRR_MAX_DOWNLOADS_PER_HOUR=0
       - AUTOBRR_IDLE_BELOW_MIB=30
       - AUTOBRR_MIN_SIZE=1 GB
       - AUTOBRR_MAX_SIZE=100 GB
