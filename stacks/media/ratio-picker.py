@@ -167,6 +167,10 @@ seeded_home = set()    # hashes a non-rotating target holds complete and verifie
 no_handoff = set()     # seedbox hashes not to hand off: no longer freeleech, or refused
 unregistered = {}      # (target, hash) -> passes in a row the tracker disowned it
 UNREGISTERED = re.compile(r"unregistered|not registered", re.I)
+# Passes in a row before an unregistered pick is deleted. TorrentLeech can
+# hold a release unregistered for half an hour or more after announcing it
+# (moderation) and then register it, hot: deleting sooner throws away a race.
+UNREGISTERED_PASSES = env_num("RATIO_UNREGISTERED_PASSES", 6, int)
 
 
 def log(level, msg):
@@ -484,12 +488,13 @@ def rebind_listener(t, status):
 
 
 def drop_unregistered(t):
-    """Delete (with data) picks every tracker calls unregistered, two passes
-    running: TorrentLeech deletes some releases minutes after announcing them,
-    and such a torrent can neither download nor seed — it only holds disk
-    that in-flight accounting reserves for it. A deleted torrent carries no
-    seeding obligation."""
-    gone = []
+    """Picks every tracker calls unregistered: re-announced each pass, so one
+    TorrentLeech registers late starts at once instead of at the client's next
+    scheduled announce; deleted (with data) after UNREGISTERED_PASSES in a
+    row, as one TorrentLeech deleted can neither download nor seed — it only
+    holds disk that in-flight accounting reserves for it. A deleted torrent
+    carries no seeding obligation."""
+    gone, waiting = [], []
     for x in t.mine():
         key = (t.name, x["hash"])
         rows = [] if x.get("tracker") else [  # "" = no working tracker
@@ -499,8 +504,9 @@ def drop_unregistered(t):
             unregistered.pop(key, None)
             continue
         unregistered[key] = unregistered.get(key, 0) + 1
-        if unregistered[key] >= 2:
-            gone.append(x)
+        (gone if unregistered[key] >= UNREGISTERED_PASSES else waiting).append(x)
+    if waiting and not DRY_RUN:
+        t.call("torrents/reannounce", {"hashes": "|".join(x["hash"] for x in waiting)})
     if not gone:
         return
     if DRY_RUN:
