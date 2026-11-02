@@ -1106,6 +1106,40 @@ def pick(targets, indexer_id, indexer_name, everyone=None):
                     verify(t, tor)
 
 
+# One autobrr session for the picker's life: each login writes a session row
+# (kept 30 days) to autobrr's SQLite, and on a busy disk that write stalls
+# the announce autobrr is processing beside it.
+_autobrr_op = None
+
+
+def autobrr(path, method="GET", body=None):
+    global _autobrr_op
+
+    def send(p, m, b):
+        req = urllib.request.Request(f"{AUTOBRR_URL}/api/{p}", method=m,
+                                     data=json.dumps(b).encode() if b is not None else None,
+                                     headers={"Content-Type": "application/json"})
+        with _autobrr_op.open(req, timeout=30) as r:
+            raw = r.read()
+        return json.loads(raw) if raw else None
+
+    def login():
+        send("auth/login", "POST", {"username": AUTOBRR_USER, "password": AUTOBRR_PASSWORD,
+                                    "remember_me": False})
+
+    if _autobrr_op is None:
+        _autobrr_op = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        login()
+    try:
+        return send(path, method, body)
+    except urllib.error.HTTPError as e:
+        if e.code not in (401, 403):
+            raise
+        login()
+        return send(path, method, body)
+
+
 def autobrr_gate(t):
     """Enable this box's action on autobrr's shared filter only while the box
     can place a grab of AUTOBRR_NEED bytes."""
@@ -1120,25 +1154,14 @@ def autobrr_gate(t):
         placeable = t.free - pending(t) - t.min_free
     # A halted picker stops autobrr too: both feed the box it found leaking.
     want = placeable >= AUTOBRR_NEED and not halted and not t.over_quota
-    jar = http.cookiejar.CookieJar()
-    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    def call(path, method="GET", body=None):
-        req = urllib.request.Request(f"{AUTOBRR_URL}/api/{path}", method=method,
-                                     data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json"})
-        with op.open(req, timeout=30) as r:
-            raw = r.read()
-        return json.loads(raw) if raw else None
     try:
-        call("auth/login", "POST", {"username": AUTOBRR_USER, "password": AUTOBRR_PASSWORD,
-                                    "remember_me": False})
-        a = next((x for x in call("actions") or [] if x.get("name") == t.name), None)
+        a = next((x for x in autobrr("actions") or [] if x.get("name") == t.name), None)
         if a is None or bool(a.get("enabled")) == want:
             return
         if DRY_RUN:
             t.log("PICK", f"(dry run) would turn autobrr's action {'on' if want else 'off'}")
             return
-        call(f"actions/{a['id']}/toggleEnabled", "PATCH")
+        autobrr(f"actions/{a['id']}/toggleEnabled", "PATCH")
         t.log("OK", f"autobrr action {'ON' if want else 'OFF'}: {gb(max(placeable, 0))} placeable "
                     f"(needs {gb(AUTOBRR_NEED)})")
     except Exception as e:  # noqa: BLE001
