@@ -51,6 +51,19 @@ Clients ("targets"), in priority order:
            picks each crawled for hours and finished after the leechers had
            gone.
 
+Between passes, a thread per seedbox re-announces its fresh autobrr grabs.
+TorrentLeech announces a release on IRC before its tracker registers it:
+mostly 1-5 minutes later, and about one in five (moderated) 20-40 minutes
+later or never. Until then every announce is refused ("unregistered torrent"),
+and the swarm's first leechers go to whichever racer re-announces first once
+it is registered. So every grab with no working tracker yet is re-announced
+every RATIO_REANNOUNCE_SECONDS for RATIO_REANNOUNCE_EARLY_MINUTES after its
+add, then every RATIO_REANNOUNCE_LATE_SECONDS up to
+RATIO_REANNOUNCE_LATE_MINUTES; past that the passes' unregistered clean-up
+takes over. A registration one box sees is re-announced on the others at
+once. Each thread has its own session, so one box's slow API never delays
+another's, and it logs each grab's registration delay (TRACKER).
+
 Every RATIO_INTERVAL_MINUTES:
   1. Verifies every torrent it added, on every target: qBittorrent must report
      it private with DHT, PeX and LSD disabled (status 0). A failure stops that
@@ -76,10 +89,11 @@ on the seedbox it removes only torrents at or past 1:1, seeded 14 days, or
 seeded on by home. Neither can produce a hit-and-run. SEEDBOX_EXPIRES (a date) warns, five days ahead, of every seedbox
 torrent still under 1:1 and starts handing them all off. RATIO_DRY_RUN=true logs every decision and adds nothing.
 Logs are one line per event, `ratio-picker: LEVEL: [target] ...`, LEVEL in OK,
-PICK, ADD, REMOVE, SKIP, STATS, WARN, ALERT. Stdlib only.
+PICK, ADD, REMOVE, SKIP, STATS, TRACKER, WARN, ALERT. Stdlib only.
 """
 
 import base64
+import copy
 import hashlib
 import http.cookiejar
 import json
@@ -87,6 +101,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -171,10 +186,25 @@ UNREGISTERED = re.compile(r"unregistered|not registered", re.I)
 # hold a release unregistered for half an hour or more after announcing it
 # (moderation) and then register it, hot: deleting sooner throws away a race.
 UNREGISTERED_PASSES = env_num("RATIO_UNREGISTERED_PASSES", 6, int)
+# The seedbox re-announcer (see the docstring); autobrr's own is off (its
+# loop holds the next box's add until the first box's torrent registers).
+REANNOUNCE_EARLY = env_num("RATIO_REANNOUNCE_SECONDS", 3)
+REANNOUNCE_EARLY_WINDOW = env_num("RATIO_REANNOUNCE_EARLY_MINUTES", 5) * 60
+REANNOUNCE_LATE = env_num("RATIO_REANNOUNCE_LATE_SECONDS", 60)
+REANNOUNCE_LATE_WINDOW = env_num("RATIO_REANNOUNCE_LATE_MINUTES", 60) * 60
+AUTOBRR_TAG = "autobrr"
+STOPPED = re.compile(r"^(stopped|paused)|^(error|missingFiles)$")
+# A tracker message asking a client to slow down: that grab drops to the
+# late cadence.
+SLOW_DOWN = re.compile(r"too (fast|often|many|frequent)|slow down|rate.?limit|min.? interval", re.I)
+
+
+_log_lock = threading.Lock()
 
 
 def log(level, msg):
-    print(f"ratio-picker: {level}: {msg}", flush=True)
+    with _log_lock:  # the re-announcer threads log too
+        print(f"ratio-picker: {level}: {msg}", flush=True)
 
 
 def ntfy(title, msg, priority="high"):
@@ -262,6 +292,7 @@ class Target:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.torrents = []
+        self.timeout = 60
 
     def log(self, level, msg):
         log(level, f"[{self.name}] {msg}")
@@ -286,7 +317,7 @@ class Target:
             payload = urllib.parse.urlencode(data).encode()
         req = urllib.request.Request(f"{self.url}/api/v2/{path}", data=payload, headers=headers)
         try:
-            with self.opener.open(req, timeout=60) as r:
+            with self.opener.open(req, timeout=self.timeout) as r:
                 body = r.read()
         except urllib.error.HTTPError as e:
             if e.code == 403 and retry:
@@ -540,6 +571,115 @@ def drop_unregistered(t):
         t.log("REMOVE", f"{x['name'][:70]} — unregistered on the tracker (deleted there), "
                         f"{x['progress'] * 100:.0f}% downloaded, frees {gb(x['size'])}")
     t.torrents = [x for x in t.torrents if x not in gone]
+
+
+class Reannouncer(threading.Thread):
+    """Re-announces one seedbox's fresh autobrr grabs until the tracker
+    registers them (see the docstring), on a session of its own."""
+    boxes = []  # every box's re-announcer: a registration one sees is news to the rest
+
+    def __init__(self, t):
+        super().__init__(name=f"reannounce-{t.name}", daemon=True)
+        self.t = copy.copy(t)
+        self.t.headers = dict(t.headers)
+        self.t.jar = http.cookiejar.CookieJar()
+        self.t.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.t.jar))
+        # A hung call stalls only this box's re-announces, and not for long.
+        self.t.timeout = 15
+        self.lock, self.wake, self.nudged = threading.Lock(), threading.Event(), set()
+        self.waiting = {}  # hash -> {added, name, sent, last, slow}
+        self.done = {}     # hash -> added_on, once registered
+        self.first = True  # the first listing after a start only learns what is registered
+        Reannouncer.boxes.append(self)
+
+    def nudge(self, h):
+        with self.lock:
+            self.nudged.add(h)
+        self.wake.set()
+
+    def run(self):
+        backoff, quiet_until = 0, 0
+        while True:
+            start = time.time()
+            if not halted:  # a halted picker touches nothing
+                try:
+                    self.cycle()
+                    backoff = 0
+                except Exception as e:  # noqa: BLE001
+                    # Backs off: a refused login retried every few seconds
+                    # would get the WebUI to ban our address.
+                    backoff = min(300, max(30, backoff * 2))
+                    if start >= quiet_until:
+                        self.t.log("WARN", f"re-announcer failed ({type(e).__name__}: {e}) - "
+                                           f"retrying in {backoff}s")
+                        quiet_until = start + 300
+            self.wake.wait(max(0, start + (backoff or REANNOUNCE_EARLY) - time.time()))
+            self.wake.clear()
+
+    def cycle(self):
+        t, now = self.t, time.time()
+        rows = t.call(f"torrents/info?category={CATEGORY}&sort=added_on&reverse=true&limit=50")
+        fresh = {x["hash"]: x for x in rows
+                 if AUTOBRR_TAG in (x.get("tags") or "").split(", ")
+                 and now - (x.get("added_on") or 0) < REANNOUNCE_LATE_WINDOW}
+        with self.lock:
+            nudged, self.nudged = self.nudged, set()
+        due = []
+        for h, x in fresh.items():
+            if h in self.done:
+                continue
+            age = now - x["added_on"]
+            if x.get("tracker"):  # a working tracker: registered
+                self.done[h] = x["added_on"]
+                w = self.waiting.pop(h, None)
+                if not self.first:
+                    sent = f", {w['sent']} re-announces" if w else ""
+                    t.log("TRACKER", f"registered {age:.0f}s after the add{sent}: {x['name'][:70]}")
+                    for other in Reannouncer.boxes:
+                        if other is not self:
+                            other.nudge(h)
+                continue
+            if STOPPED.search(x.get("state") or ""):
+                continue
+            w = self.waiting.setdefault(h, {"added": x["added_on"], "name": x["name"],
+                                            "sent": 0, "last": 0, "slow": False})
+            every = (REANNOUNCE_EARLY if age < REANNOUNCE_EARLY_WINDOW and not w["slow"]
+                     else REANNOUNCE_LATE)
+            # Half a cycle's slack, so a cycle that wakes a little early
+            # does not skip a beat.
+            if h in nudged or now - w["last"] >= every - REANNOUNCE_EARLY / 2:
+                due.append(h)
+        self.first = False
+        if due and not DRY_RUN:
+            t.call("torrents/reannounce", {"hashes": "|".join(due)})
+            for h in due:
+                self.waiting[h]["sent"] += 1
+                self.waiting[h]["last"] = now
+        for h, w in list(self.waiting.items()):
+            if h in fresh:
+                # The tracker's answer, every fifth re-announce.
+                if h in due and w["sent"] % 5 == 1:
+                    self.check(h, w)
+                continue
+            del self.waiting[h]
+            mins = (now - w["added"]) / 60
+            t.log("TRACKER", f"{w['name'][:70]}: " + (
+                f"still unregistered {mins:.0f} min after the add, {w['sent']} re-announces - "
+                "the passes' unregistered clean-up takes it from here"
+                if now - w["added"] >= REANNOUNCE_LATE_WINDOW else
+                f"removed {mins:.0f} min after the add, never registered "
+                f"({w['sent']} re-announces)"))
+        self.done = {h: a for h, a in self.done.items() if now - a < REANNOUNCE_LATE_WINDOW}
+
+    def check(self, h, w):
+        """A tracker asking us to slow down drops that grab to the late
+        cadence."""
+        msgs = [r.get("msg") or "" for r in self.t.call(f"torrents/trackers?hash={h}")
+                if not r["url"].startswith("** [")]
+        if not w["slow"] and any(SLOW_DOWN.search(m) for m in msgs):
+            w["slow"] = True
+            self.t.log("WARN", f"the tracker asks us to slow down ({'; '.join(msgs)[:120]}) - "
+                               f"re-announcing {w['name'][:60]} every {REANNOUNCE_LATE:.0f}s")
 
 
 def check_quota(t, state):
@@ -1163,6 +1303,14 @@ def main():
                           f"min_leechers={t.min_leechers} min_demand={t.min_demand} "
                           f"max_age={t.max_age_h}h"
                           f"{' rotating' if t.rotate else ''})" for t in targets))
+    if "--once" not in sys.argv:
+        for t in targets:
+            if t.rotate:
+                Reannouncer(t).start()
+        log("OK", f"re-announcing fresh autobrr grabs every {REANNOUNCE_EARLY:g}s for "
+                  f"{REANNOUNCE_EARLY_WINDOW / 60:g} min, then every {REANNOUNCE_LATE:g}s up to "
+                  f"{REANNOUNCE_LATE_WINDOW / 60:g} min, on "
+                  + ", ".join(t.name for t in targets if t.rotate))
     failures = 0
     while True:
         try:

@@ -18,7 +18,10 @@ autobrr's REST API (the same calls its web UI makes):
      ratio-picker.py bans each box's address on the others and halts if two
      of our boxes ever peer, so they only trade with other peers; it also owns
      each action's on/off (its disk gate), which this never touches on an
-     existing action. The filter: FREELEECH ONLY (hard rule), AUTOBRR_CATEGORIES (empty: every category; never cam or
+     existing action. Every action skips autobrr's own re-announce: it runs
+     inline, so the next box's add waited until the first box's torrent
+     registered (minutes); ratio-picker re-announces every box's grabs in
+     parallel instead. The filter: FREELEECH ONLY (hard rule), AUTOBRR_CATEGORIES (empty: every category; never cam or
      telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
      category tagged `ratio-picker` — so ratio-picker.py verifies each
      torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
@@ -255,7 +258,7 @@ def action(name, client_id):
             "skip_hash_check": False, "first_last_piece_prio": False, "content_layout": "",
             "priority": "", "save_path": "", "download_path": "", "limit_upload_speed": 0,
             "limit_download_speed": 0, "limit_ratio": 0, "limit_seed_time": 0,
-            "reannounce_skip": False, "reannounce_delete": False, "reannounce_interval": 7,
+            "reannounce_skip": True, "reannounce_delete": False, "reannounce_interval": 7,
             "reannounce_max_attempts": 25, "webhook_host": "", "webhook_type": "",
             "webhook_method": "", "webhook_data": "", "webhook_headers": []}
 
@@ -299,7 +302,8 @@ def filt(tl, clients):
             act["id"], act["filter_id"] = mine["id"], full["id"]
             # The picker's disk gate owns on/off; a read omits enabled=false.
             act["enabled"] = bool(mine.get("enabled"))
-        if mine is None or any(mine.get(k) != act[k] for k in ("client_id", "category", "tags")):
+        if mine is None or any(mine.get(k) != act[k]
+                               for k in ("client_id", "category", "tags", "reannounce_skip")):
             drift.append(f"action {box['name']}")
         want["actions"].append(act)
     # Only our boxes' actions: anything else would race outside the gate.
