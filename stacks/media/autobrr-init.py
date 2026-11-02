@@ -61,7 +61,11 @@ def boxes():
         name = os.environ.get(f"{prefix}_NAME", "").strip() or prefix.lower()
         out.append({"name": name, "url": url, "user": user, "pass": password,
                     "max_active": int(os.environ.get(f"{prefix}_MAX_ACTIVE_DOWNLOADS", "3")),
-                    "priority": int(os.environ.get(f"{prefix}_PRIORITY", "1"))})
+                    "priority": int(os.environ.get(f"{prefix}_PRIORITY", "1")),
+                    # Past its cap, a grab is still taken while the box
+                    # downloads under this — most of its own download limit.
+                    "idle_kib": int(float(os.environ.get(f"{prefix}_IDLE_BELOW_MIB", "")
+                                          or IDLE_BELOW_KIB / 1024) * 1024)})
     return out
 
 
@@ -211,7 +215,7 @@ def ensure_irc():
 
 
 def client(box):
-    name, url, cap = box["name"], box["url"], box["max_active"]
+    name, url, cap, idle = box["name"], box["url"], box["max_active"], box["idle_kib"]
     dc = {"name": name, "type": "QBITTORRENT", "enabled": True, "host": url,
           "port": 0, "tls": url.startswith("https"), "tls_skip_verify": False,
           "username": box["user"], "password": box["pass"],
@@ -222,7 +226,7 @@ def client(box):
                        "rules": {"enabled": True, "max_active_downloads": cap,
                                  "ignore_slow_torrents": True,
                                  "ignore_slow_torrents_condition": "MAX_DOWNLOADS_REACHED",
-                                 "download_speed_threshold": IDLE_BELOW_KIB,
+                                 "download_speed_threshold": idle,
                                  "upload_speed_threshold": 0}}}
     call("downloaders/test", "POST", dc)
     _, have = call("downloaders")
@@ -237,9 +241,9 @@ def client(box):
     call("downloaders", "PUT", dict(dc, id=cur["id"]))
     if (rules.get("max_active_downloads") != cap or not rules.get("enabled")
             or not rules.get("ignore_slow_torrents")
-            or rules.get("download_speed_threshold") != IDLE_BELOW_KIB):
+            or rules.get("download_speed_threshold") != idle):
         change(f"{name}: at most {cap} active downloads, unless the box downloads "
-               f"under {IDLE_BELOW_KIB // 1024} MiB/s in all")
+               f"under {idle // 1024} MiB/s in all")
     else:
         log(f"OK: {name} client present (credentials rewritten)")
     return cur
