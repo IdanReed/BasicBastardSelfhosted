@@ -827,6 +827,11 @@ services:
       # threads.
       - SEEDBOX_DL_LIMIT_MIB=100
       - SEEDBOX_ASYNC_IO_THREADS=8
+      # Its qBittorrent runs libtorrent 1.2, which reads each upload request
+      # as a 512 KiB cache line: with its stock 24 MiB cache those lines are
+      # evicted before the next request lands, and a seeding-only disk queues
+      # 100+ jobs while serving ~10 MiB/s.
+      - SEEDBOX_DISK_CACHE_MIB=1024
       - SEEDBOX_MIN_FREE_GB=50
       # Hand-offs download at full speed at home, beside its focused picks.
       - SEEDBOX_HANDOFF_MAX_ACTIVE=2
