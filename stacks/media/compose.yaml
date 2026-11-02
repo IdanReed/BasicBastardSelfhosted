@@ -808,6 +808,10 @@ services:
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
+      # Its allowance, counted as the client's all-time up + down. At the
+      # monthly reset set TRAFFIC_BASE_TB to that counter's value then.
+      - SEEDBOX_TRAFFIC_TB=5
+      - SEEDBOX_TRAFFIC_BASE_TB=0
       - SEEDBOX_MIN_LEECHERS=5
       - SEEDBOX_MIN_DEMAND=0.8
       - SEEDBOX_MAX_AGE_HOURS=8

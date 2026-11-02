@@ -232,7 +232,7 @@ class Target:
     def __init__(self, name, url, user, password, *, basic_auth, save_path,
                  private_only, max_active, min_free_gb, max_adds,
                  min_leechers, min_demand, max_age_h, rotate=False, tunnel=False,
-                 tuning=None, priority=0, disk_gb=0):
+                 tuning=None, priority=0, disk_gb=0, traffic_tb=0, traffic_base_tb=0):
         self.name, self.url = name, url.rstrip("/")
         self.user, self.password = user, password
         self.save_path, self.private_only, self.rotate = save_path, private_only, rotate
@@ -240,6 +240,10 @@ class Target:
         self.priority = priority
         self.ips = set()  # a seedbox's own addresses, which every other client bans
         self.disk = disk_gb * 1e9  # 0: the filesystem's free space is the limit
+        # A monthly traffic allowance (0: none): the client's all-time upload
+        # plus download, less what it had moved before this period.
+        self.traffic_quota, self.traffic_base = traffic_tb * 1e12, traffic_base_tb * 1e12
+        self.traffic_used, self.over_quota = 0, False
         self.max_active, self.max_adds = max_active, max_adds
         self.min_free = min_free_gb * 1e9
         self.free = 0
@@ -339,6 +343,10 @@ def targets_from_env():
             # A shared box's filesystem reports the whole server's free space;
             # DISK_GB is the account's quota.
             disk_gb=env("DISK_GB", 0),
+            # Past its allowance the host throttles the box: it stops racing
+            # (autobrr action off, no picks) until TRAFFIC_BASE_TB is moved
+            # to the counter's value at the reset.
+            traffic_tb=env("TRAFFIC_TB", 0), traffic_base_tb=env("TRAFFIC_BASE_TB", 0),
             max_active=env("MAX_ACTIVE_DOWNLOADS", 3, int),
             min_free_gb=env("MIN_FREE_GB", 50),
             max_adds=env("MAX_ADDS_PER_RUN", 2, int),
@@ -436,6 +444,16 @@ def prepare(t):
     t.torrents = t.call("torrents/info")
     state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     t.free = free_space(t, state)
+    if t.traffic_quota:
+        t.traffic_used = ((state.get("alltime_ul") or 0) + (state.get("alltime_dl") or 0)
+                          - t.traffic_base)
+        over = t.traffic_used >= t.traffic_quota
+        if over != t.over_quota:
+            t.log("WARN" if over else "OK",
+                  f"traffic {t.traffic_used / 1e12:.2f} of {t.traffic_quota / 1e12:.1f} TB: "
+                  + ("allowance spent - no more races here until it resets" if over
+                     else "within the allowance - racing"))
+        t.over_quota = over
     if t.tunnel:
         rebind_listener(t, state.get("connection_status"))
         focus(t)
@@ -590,7 +608,9 @@ def stats(t):
                    f"{gb(t.min_free)}), {sum(x['state'] in DOWNLOADING for x in mine)} downloading, "
                    f"uploaded {gb(sum(x['uploaded'] for x in mine))}, "
                    f"up {sum(x['upspeed'] for x in mine) / 1048576:.1f} MiB/s, "
-                   f"leechers {sum(x['num_leechs'] for x in mine)} | TorrentLeech overall: "
+                   f"leechers {sum(x['num_leechs'] for x in mine)}"
+                   + (f", traffic {t.traffic_used / 1e12:.2f}/{t.traffic_quota / 1e12:.1f} TB"
+                      if t.traffic_quota else "") + " | TorrentLeech overall: "
                    f"up {gb(sum(x['uploaded'] for x in tl))}, down {gb(sum(x['downloaded'] for x in tl))} "
                    f"(hand-grabbed, possibly counted: {gb(sum(x['downloaded'] for x in manual))})")
     if t.rotate and SEEDBOX_EXPIRES and not HNR_EXEMPT:
@@ -801,6 +821,7 @@ def pick(targets, indexer_id, indexer_name):
                           + (" and nothing has met the per-torrent minimum yet - nothing removed"
                              if t.rotate else " - no picks until space frees"))
     open_targets = [t for t in targets if room[t.name]["active"] < t.max_active
+                    and not t.over_quota
                     and (t.rotate or room[t.name]["avail"] > MIN_SIZE)]
     if not open_targets:
         log("SKIP", "every target is at its active-download cap or out of disk - no pick: "
@@ -917,7 +938,7 @@ def autobrr_gate(t):
                   below=t.min_demand / 2)
         placeable = t.free - pending(t) - t.min_free
     # A halted picker stops autobrr too: both feed the box it found leaking.
-    want = placeable >= AUTOBRR_NEED and not halted
+    want = placeable >= AUTOBRR_NEED and not halted and not t.over_quota
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     def call(path, method="GET", body=None):
