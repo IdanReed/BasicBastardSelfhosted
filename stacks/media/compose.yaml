@@ -803,8 +803,10 @@ services:
       # ratio-picker.py).
       # seedbox (seedit4.me): its 5 TB/month traffic allowance is raced
       # through on purpose; past it the host throttles the box until the
-      # reset. SEEDBOX_EXPIRES (the rental's end date) warns five days ahead.
-      - SEEDBOX_PRIORITY=1
+      # reset. First while that allowance lasts (unused, it is lost at the
+      # reset; pulsed's traffic is unlimited) — swap the priorities once it
+      # is spent. SEEDBOX_EXPIRES (the rental's end date) warns five days ahead.
+      - SEEDBOX_PRIORITY=2
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
@@ -829,7 +831,7 @@ services:
       # pulsed (Pulsed Media PMSS): qBittorrent under the login's own path,
       # behind the same basic auth. Tuned like the first until measured.
       - SEEDBOX2_NAME=pulsed
-      - SEEDBOX2_PRIORITY=2
+      - SEEDBOX2_PRIORITY=1
       - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
       - SEEDBOX2_USERNAME=${SEEDBOX2_USERNAME:-}
       - SEEDBOX2_PASSWORD=${SEEDBOX2_PASSWORD:-}
@@ -898,18 +900,21 @@ services:
       - TL_RSS_KEY=${TORRENTLEECH_RSS_KEY:-}
       - TL_NICK=Amendable4408
       - TL_NICKSERV_PASSWORD=${TORRENTLEECH_NICKSERV_PASSWORD:-}
-      # One client and filter per seedbox; these match ratio-picker's.
-      - SEEDBOX_PRIORITY=1
+      # One client and filter per seedbox; names, URLs and priorities match
+      # ratio-picker's.
+      - SEEDBOX_PRIORITY=2
       - SEEDBOX_QBIT_URL=https://197.nl36.seedit4.me/qbittorrent
       - SEEDBOX_USERNAME=${SEEDBOX_USERNAME:-}
       - SEEDBOX_PASSWORD=${SEEDBOX_PASSWORD:-}
-      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=6
+      # Two races per box: a third falls through to the other box at full
+      # download speed instead of splitting this box's cap.
+      - SEEDBOX_MAX_ACTIVE_DOWNLOADS=2
       - SEEDBOX2_NAME=pulsed
-      - SEEDBOX2_PRIORITY=2
+      - SEEDBOX2_PRIORITY=1
       - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
       - SEEDBOX2_USERNAME=${SEEDBOX2_USERNAME:-}
       - SEEDBOX2_PASSWORD=${SEEDBOX2_PASSWORD:-}
-      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=6
+      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=2
       # The filter: freeleech is fixed in the script; these are the tunables.
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true
