@@ -497,6 +497,7 @@ def prepare(t):
                         + (" (DHT/PeX/LSD off: it serves only private torrents)"
                            if t.private_only and {"dht", "pex", "lsd"} & drift.keys() else ""))
     t.torrents = t.call("torrents/info")
+    note_uploads(t)
     state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
     t.free = free_space(t, state)
     check_quota(t, state)
@@ -885,14 +886,59 @@ def met_minimum(x):
     return None
 
 
+# Rotation ranks torrents by what they actually uploaded over this window:
+# swarm demand alone evicted torrents still uploading megabytes a second.
+UPLOAD_WINDOW = 1800
+up_hist = {}  # (target, hash) -> [(time, uploaded bytes)], oldest first
+
+
+def note_uploads(t):
+    """Record every torrent's upload counter: each pass and gate check."""
+    now = time.time()
+    for x in t.torrents:
+        h = up_hist.setdefault((t.name, x["hash"]), [])
+        h.append((now, x.get("uploaded") or 0))
+        # Keep one sample at or before the window's start.
+        while len(h) > 2 and now - h[1][0] >= UPLOAD_WINDOW:
+            h.pop(0)
+    held = {x["hash"] for x in t.torrents}
+    for k in [k for k in up_hist if k[0] == t.name and k[1] not in held]:
+        del up_hist[k]
+
+
+def recent_upload(t, x):
+    """Bytes/s uploaded over the last UPLOAD_WINDOW, or over as much of it
+    as has been seen; the current rate until ten minutes have been."""
+    h = up_hist.get((t.name, x["hash"])) or []
+    if len(h) < 2 or h[-1][0] - h[0][0] < 600:
+        return x.get("upspeed") or 0
+    return max(0, h[-1][1] - h[0][1]) / (h[-1][0] - h[0][0])
+
+
+# Still earning: never evicted for a race. Idle: evictable whatever its
+# swarm's demand — a swarm crowded with seedboxes keeps a high leecher count
+# while our copy uploads nothing.
+KEEP_UPLOAD = 1 * 1048576
+IDLE_UPLOAD = 0.2 * 1048576
+
+
+def idle(t, x):
+    """Under IDLE_UPLOAD across a whole UPLOAD_WINDOW of history."""
+    h = up_hist.get((t.name, x["hash"])) or []
+    return (len(h) > 1 and h[-1][0] - h[0][0] >= UPLOAD_WINDOW
+            and recent_upload(t, x) < IDLE_UPLOAD)
+
+
 def make_room(t, need, slot, below=None):
     """Delete (with data) finished torrents that already met the per-torrent
-    minimum (met_minimum) and, when `below` is given, whose swarm demand is
-    under it — lowest demand first — until `need` bytes are free. Deletes
-    nothing unless the whole amount can be freed."""
+    minimum (met_minimum), are not still earning (KEEP_UPLOAD) and, when
+    `below` is given, whose swarm demand is under it or that sit idle — the
+    least upload per GB of disk first (recent_upload) — until `need` bytes
+    are free. Deletes nothing unless the whole amount can be freed."""
     cands = [x for x in t.mine() if x["progress"] >= 1 and x["hash"] not in slot["removed"]
-             and met_minimum(x) and (below is None or swarm_demand(x) < below)]
-    cands.sort(key=lambda x: (swarm_demand(x), x["upspeed"]))
+             and met_minimum(x) and recent_upload(t, x) < KEEP_UPLOAD
+             and (below is None or swarm_demand(x) < below or idle(t, x))]
+    cands.sort(key=lambda x: (recent_upload(t, x) / max(x["size"], 1), swarm_demand(x)))
     gone, freed = [], 0
     for x in cands:
         if freed >= need:
@@ -904,14 +950,15 @@ def make_room(t, need, slot, below=None):
     if DRY_RUN:
         for x in gone:
             t.log("PICK", f"(dry run) would remove {x['name'][:70]} — ratio {x['ratio']:.2f}, "
-                          f"up {x['upspeed'] / 1048576:.1f} MiB/s, {gb(x['size'])}")
+                          f"up {recent_upload(t, x) / 1048576:.2f} MiB/s (30 min), "
+                          f"{gb(x['size'])}")
     else:
         t.call("torrents/delete", {"hashes": "|".join(x["hash"] for x in gone),
                                    "deleteFiles": "true"})
         for x in gone:
             t.log("REMOVE", f"{x['name'][:70]} — ratio {x['ratio']:.2f} ({met_minimum(x)}), swarm "
-                            f"demand {swarm_demand(x):.2f}, up {x['upspeed'] / 1048576:.1f} MiB/s, "
-                            f"frees {gb(x['size'])}")
+                            f"demand {swarm_demand(x):.2f}, up {recent_upload(t, x) / 1048576:.2f} "
+                            f"MiB/s (30 min), frees {gb(x['size'])}")
     slot["removed"].update(x["hash"] for x in gone)
     slot["avail"] += freed
     if not DRY_RUN:
@@ -1380,6 +1427,7 @@ def main():
                 if t.rotate:
                     try:
                         t.torrents = t.call("torrents/info")
+                        note_uploads(t)
                         state = (t.call("sync/maindata?rid=0") or {}).get("server_state") or {}
                         t.free = free_space(t, state)
                         check_quota(t, state)
