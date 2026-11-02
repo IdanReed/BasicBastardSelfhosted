@@ -297,13 +297,26 @@ class Target:
     def log(self, level, msg):
         log(level, f"[{self.name}] {msg}")
 
+    def open(self, req, timeout):
+        """One retry when a connection timed out before the request went
+        through (connect or TLS handshake): a busy box's web front now and
+        then hangs one connection while a new one gets straight through."""
+        try:
+            return self.opener.open(req, timeout=timeout)
+        except urllib.error.HTTPError:
+            raise
+        except urllib.error.URLError as e:
+            if not isinstance(e.reason, TimeoutError):
+                raise
+            return self.opener.open(req, timeout=timeout)
+
     def login(self):
         # Success is a session cookie — SID before 5.x, QBT_SID_<port> since,
         # with "Ok." or an empty 204 body; a wrong password is a 200 "Fails.".
         data = urllib.parse.urlencode({"username": self.user, "password": self.password}).encode()
         req = urllib.request.Request(f"{self.url}/api/v2/auth/login", data=data,
                                      headers=self.headers)
-        with self.opener.open(req, timeout=30) as r:
+        with self.open(req, 30) as r:
             body = r.read().strip()
         if body == b"Fails." or not any("SID" in c.name for c in self.jar):
             raise RuntimeError(f"{self.name}: qBittorrent refused the WebUI login ({body[:40]!r})")
@@ -317,7 +330,7 @@ class Target:
             payload = urllib.parse.urlencode(data).encode()
         req = urllib.request.Request(f"{self.url}/api/v2/{path}", data=payload, headers=headers)
         try:
-            with self.opener.open(req, timeout=self.timeout) as r:
+            with self.open(req, self.timeout) as r:
                 body = r.read()
         except urllib.error.HTTPError as e:
             if e.code == 403 and retry:
@@ -618,12 +631,15 @@ class Reannouncer(threading.Thread):
                     self.cycle()
                     backoff = 0
                 except Exception as e:  # noqa: BLE001
-                    # Backs off: a refused login retried every few seconds
-                    # would get the WebUI to ban our address.
-                    backoff = min(300, max(30, backoff * 2))
+                    # A timeout is the box stalling: the next cycle retries.
+                    # Anything else backs off, as a refused login retried
+                    # every few seconds would get the WebUI to ban our address.
+                    stalled = isinstance(e, TimeoutError) or isinstance(
+                        getattr(e, "reason", None), TimeoutError)
+                    backoff = 0 if stalled else min(300, max(30, backoff * 2))
                     if start >= quiet_until:
                         self.t.log("WARN", f"re-announcer failed ({type(e).__name__}: {e}) - "
-                                           f"retrying in {backoff}s")
+                                           f"retrying in {backoff or REANNOUNCE_EARLY:g}s")
                         quiet_until = start + 300
             self.wake.wait(max(0, start + (backoff or REANNOUNCE_EARLY) - time.time()))
             self.wake.clear()
