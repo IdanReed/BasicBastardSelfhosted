@@ -18,7 +18,7 @@ autobrr's REST API (the same calls its web UI makes):
      ratio-picker.py bans each box's address on the others and halts if two
      of our boxes ever peer, so they only trade with other peers; it also owns
      each action's on/off (its disk gate), which this never touches on an
-     existing action. The filter: FREELEECH ONLY (hard rule), Movies/TV/Animation (no cam or
+     existing action. The filter: FREELEECH ONLY (hard rule), AUTOBRR_CATEGORIES (empty: every category; never cam or
      telesync), a size window and a grabs-per-hour cap, adding to the `ratio`
      category tagged `ratio-picker` — so ratio-picker.py verifies each
      torrent private (the seedbox holds DHT/PeX/LSD off client-wide anyway),
@@ -312,7 +312,8 @@ def filt(tl, clients):
     if drift:
         call(f"filters/{full['id']}", "PUT", want)
         change(f"filter {FILTER_NAME!r}: {', '.join(drift)} -> freeleech only, "
-               f"{FILTER['match_categories']}, {FILTER['min_size']}..{FILTER['max_size']}, "
+               f"{FILTER['match_categories'] or 'any category'}, "
+               f"{FILTER['min_size']}..{FILTER['max_size']}, "
                f"{FILTER['max_downloads']}/hour, enabled={want['enabled']}, to "
                f"{', '.join(sorted(names))} as {CATEGORY}/{TAGS}")
     else:
