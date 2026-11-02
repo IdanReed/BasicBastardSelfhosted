@@ -920,7 +920,10 @@ services:
       - SEEDBOX2_QBIT_URL=https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
       - SEEDBOX2_USERNAME=${SEEDBOX2_USERNAME:-}
       - SEEDBOX2_PASSWORD=${SEEDBOX2_PASSWORD:-}
-      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=2
+      # pulsed's downloads are swarm-bound (two together ~45 of its 130 MiB/s
+      # cap), and a long pack the picker placed there can hold a slot for
+      # hours: four, so it keeps racing.
+      - SEEDBOX2_MAX_ACTIVE_DOWNLOADS=4
       # The filter: freeleech is fixed in the script; these are the tunables.
       # false forces it off; true leaves on/off to ratio-picker's disk gate.
       - AUTOBRR_FILTER_ENABLED=true
