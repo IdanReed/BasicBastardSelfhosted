@@ -157,6 +157,11 @@ pkgs.testers.runNixOSTest {
         # media's network is the media stack's; here it only has to exist.
         services_vm.succeed("docker network create media_default")
         services_vm.succeed(f"{RATIO} up -d --wait --wait-timeout 300 ratio-manager autobrr")
+        # autobrr-init is a restart:"no" one-shot and depends ON autobrr, so
+        # naming the two long-running services above never creates it. It stays
+        # out of the --wait set: --wait treats a container that exits as a
+        # failure, and exiting 0 is this one's whole job.
+        services_vm.succeed(f"{RATIO} up -d --no-deps autobrr-init")
         services_vm.wait_until_succeeds(
             "test \"$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' ratio_autobrr_init)\" = 'exited 0'",
             timeout=180,
