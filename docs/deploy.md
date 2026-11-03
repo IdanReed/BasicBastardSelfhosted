@@ -316,6 +316,26 @@ Special cases:
 opens PRs for image tags and the flake lock; `renovate-pins.yml` re-pins the
 digests on the PR branch. PRs are merged by hand, never automatically.
 
+**The ratio manager's image** is built from its own repo
+(`github.com/IdanReed/ratio-manager`): bump `version` in its `Cargo.toml`,
+commit, and push a `v<version>` tag — its GitHub Actions workflow builds the
+image with Nix and publishes `ghcr.io/idanreed/ratio-manager:<version>`. Then
+the steps above, with `stacks/ratio/compose.yaml`.
+
+### The ratio manager, day to day
+
+- **Halted** (the UI's red banner; an ntfy alert): a torrent leaked (not
+  private, or DHT/PeX/LSD on) or two of our boxes peered. Nothing is added
+  until the halt is cleared in the UI. Fix the cause first — a leaked
+  torrent is stopped, not removed; remove it in its box's qBittorrent, or
+  the next poll halts again.
+- **Limits and weights** (quotas, caps, biases, the VIP date) are settings,
+  edited and audited in the UI — not compose. Boxes and their logins are the
+  registry, `stacks/ratio/registry.yaml`, plus `stacks/media/env.ratio.nix`.
+- **A new seedbox**: its login in media's `secrets.sops.json` (`sopsedit`),
+  a line for it in `env.ratio.nix`, a registry entry with the IP registered on
+  the TorrentLeech profile, then `nrs-vm` and the push.
+
 ---
 
 ## Add an OIDC client
