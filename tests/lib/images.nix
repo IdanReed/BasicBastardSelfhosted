@@ -30,8 +30,8 @@
   "alpine_git_v2_54_0" = {
     composeRef = "alpine/git:v2.54.0";
     imageName = "alpine/git";
-    imageDigest = "sha256:e8ceedc73bd80992ae8d58a7d24c58b8322146c354f1d2e81a97db4452068ec0";
-    hash = "sha256-gfLEZLVVZWHf6Jn69ZA0gLn9HE9LCEkYxdHit5dShc0=";
+    imageDigest = "sha256:ac6c828f15d82775d204d3d75112e1d34af8945da80ccf922713c9891ba68e7a";
+    hash = "sha256-TtdTO73cUIko5ynVNP1uwbqXYWt3N1daaHRM4Eiebs4=";
     finalImageName = "alpine/git";
     finalImageTag = "v2.54.0";
   };
@@ -78,8 +78,8 @@
   "clamav_clamav_1_5" = {
     composeRef = "clamav/clamav:1.5";
     imageName = "clamav/clamav";
-    imageDigest = "sha256:bda39705e291105049c3936e2803ac90b955172af8030f94f05dce1252df6c6d";
-    hash = "sha256-KGP61qPIxqsTJ2m3rc4RooA+Y8GPGcnadSPt8z/GqxE=";
+    imageDigest = "sha256:6d87c712e3391e13c1ba6e05dfb074d4b1ddb5a6834b23bb9da990d2a4ef042a";
+    hash = "sha256-xlxZs8zuCKytR5SAm+z5bq8kdtj2ImUsDIjdX/soLcI=";
     finalImageName = "clamav/clamav";
     finalImageTag = "1.5";
   };
@@ -266,6 +266,14 @@
     hash = "sha256-nIgrfIPDKG/u2rdxaAO6By8dtsNawCsxea9nz+sJ4t4=";
     finalImageName = "ghcr.io/idanreed/caddy-cloudflare";
     finalImageTag = "2.11.2-cf0.2.4";
+  };
+  "ghcr_io_idanreed_ratio-manager_0_1_1" = {
+    composeRef = "ghcr.io/idanreed/ratio-manager:0.1.1";
+    imageName = "ghcr.io/idanreed/ratio-manager";
+    imageDigest = "sha256:aa5c539ae01a477b31e315a9302ceaf75b407bfbf9960e240488d3cbf1ea1294";
+    hash = "sha256-3A+A5XNoossFRIN7VHAStDT4hpgU7QmW187mePcELo4=";
+    finalImageName = "ghcr.io/idanreed/ratio-manager";
+    finalImageTag = "0.1.1";
   };
   "ghcr_io_immich-app_immich-machine-learning_v3_1_0" = {
     composeRef = "ghcr.io/immich-app/immich-machine-learning:v3.1.0";
