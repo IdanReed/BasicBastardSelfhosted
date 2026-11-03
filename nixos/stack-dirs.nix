@@ -270,10 +270,6 @@
     # This stack also binds /mnt/slow/books/drop, which BELONGS TO THE BOOKS
     # STACK: clamav-scanner moves a clean audiobook download in and
     # audiobookshelf reads it :ro. Nothing else crosses.
-    # 1000:1000 — compose runs autobrr as `user: 1000:1000` (the image defaults to
-    # root), and it writes config.toml and its SQLite database here at first
-    # start.
-    "d /mnt/fast/autobrr 0755 1000 1000 -"
     "d /mnt/fast/bazarr 0755 root root -"
     "d /mnt/fast/bazarr/config 0755 1000 1000 -"
     "d /mnt/fast/bitmagnet 0755 root root -"
@@ -381,6 +377,20 @@
     # (mbsyncrc: Sync Pull + Expunge None). Slow tier, and unlike the log store
     # it IS backed up: slow-volume-selective names it.
     "d /mnt/slow/proton-mail-archive 0755 root root -"
+    # === ratio (bind sources in its compose.yaml) ===
+    # Every directory is 1000:1000: ratio-manager and autobrr both run as
+    # `user: 1000:1000`, and neither image chowns.
+    # 1000:1000 — compose runs autobrr as `user: 1000:1000` (the image defaults to
+    # root), and it writes config.toml and its SQLite database here at first
+    # start.
+    "d /mnt/fast/autobrr 0755 1000 1000 -"
+    # 1000:1000 — compose runs ratio-manager as `user: 1000:1000`; it writes its
+    # SQLite database (settings, rollups, the release book) and ssh's known_hosts
+    # here.
+    "d /mnt/fast/ratio-manager 0755 1000 1000 -"
+    # 1000:1000 — ratio-manager appends its event log (events/), the nightly
+    # Parquet export (parquet/) and the one-time backfill here.
+    "d /mnt/slow/ratio-manager 0755 1000 1000 -"
     # === silverbullet (bind sources in its compose.yaml) ===
     # 1000:1000, and here the ownership DECIDES THE UID THE SERVER RUNS AS: the
     # entrypoint reads the owner of $SB_FOLDER and re-execs at that uid unless

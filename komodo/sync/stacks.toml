@@ -399,7 +399,6 @@ additional_env_files = [{ path = "/run/stack-env/media.env", track = false }]
 config_files = [
   { path = "secrets.sops.json", requires = "Redeploy" },
   { path = "../../secrets/shared.sops.json", requires = "Redeploy" },
-  { path = "autobrr-init.py", services = ["autobrr-init"], requires = "Restart" },
   { path = "bazarr-config-init.sh", services = ["bazarr-config-init"], requires = "Restart" },
   { path = "bazarr-init.sh", services = ["bazarr-init"], requires = "Restart" },
   { path = "cleanuparr-blocklist.txt", services = ["cleanuparr-init"], requires = "Restart" },
@@ -411,13 +410,12 @@ config_files = [
   { path = "media-init.sh", services = ["media-init"], requires = "Restart" },
   { path = "probe-downloads.sh", services = ["media-probe"], requires = "Restart" },
   { path = "quarantine.sh", services = ["clamav-scanner", "media-probe"], requires = "Restart" },
-  { path = "ratio-picker.py", services = ["ratio-picker"], requires = "Restart" },
   { path = "scan-downloads.sh", services = ["clamav-scanner"], requires = "Restart" },
   { path = "seerr-bootstrap.sh", services = ["seerr-bootstrap"], requires = "Restart" },
   { path = "seerr-init.sh", services = ["seerr-init"], requires = "Restart" },
   { path = "seerr-settings.json", services = ["seerr-init"], requires = "Restart" },
 ]
-post_deploy = { command = "docker compose -p media restart clamav-scanner media-probe ratio-picker" }
+post_deploy = { command = "docker compose -p media restart clamav-scanner media-probe" }
 
 [[stack]]
 name = "notes-sync"
@@ -548,6 +546,29 @@ config_files = [
   { path = "mbsyncrc", services = ["proton-export"], requires = "Restart" },
 ]
 post_deploy = { command = "docker compose -p proton restart proton-export" }
+
+[[stack]]
+name = "ratio"
+tags = ["gitops"]
+[stack.config]
+server = "Local"
+git_provider = "forgejo:3000"
+git_https = false
+git_account = "komodo"
+repo = "idan/BasicBastardSelfhosted"
+branch = "main"
+run_directory = "stacks/ratio"
+file_paths = ["compose.yaml"]
+webhook_enabled = false
+# No env of its own: its secrets are media's, rendered for it by
+# stacks/media/env.ratio.nix, so a change to them redeploys this stack too.
+config_files = [
+  { path = "../media/secrets.sops.json", requires = "Redeploy" },
+  { path = "../../secrets/shared.sops.json", requires = "Redeploy" },
+  { path = "autobrr-init.py", services = ["autobrr-init"], requires = "Restart" },
+  { path = "registry.yaml", services = ["ratio-manager"], requires = "Restart" },
+]
+post_deploy = { command = "docker compose -p ratio restart ratio-manager" }
 
 [[stack]]
 name = "silverbullet"

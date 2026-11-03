@@ -1,0 +1,56 @@
+# The ratio manager's registry: which boxes exist, how to reach them, and
+# which environment variables (stacks/media/env.ratio.nix) hold their logins.
+# Limits and weights are not here: they are settings, edited in the UI.
+#
+# A seedbox's tl_registered_ip is the address registered on the TorrentLeech
+# profile (Profile -> Seedbox); while the box resolves elsewhere it takes no
+# adds (guard rule 8). Update both together when a box changes.
+ntfy_url: http://ntfy/media
+prowlarr:
+  url: http://prowlarr:9696
+  api_key_env: PROWLARR_API_KEY
+  # The freeleech-only copy media-init adds, else the full listing.
+  indexers: ["TorrentLeech (freeleech)", "TorrentLeech"]
+autobrr:
+  url: http://autobrr:7474
+  user: idan
+  password_env: AUTOBRR_PASSWORD
+  intake_url: http://ratio-manager:8080/api/v1/intake/autobrr
+  intake_from_host: autobrr
+  # The layout in which autobrr added to the boxes itself.
+  retire_filters: ["TorrentLeech freeleech race"]
+  retire_clients: [seedbox, pulsed]
+tl:
+  rss_key_env: TL_RSS_KEY
+  rss_url: "https://rss.torrentleech.org/{key}"
+boxes:
+  # The media stack's qBittorrent, in gluetun's netns. Its client-wide
+  # preferences belong to media-init.
+  - name: home
+    url: http://gluetun:8080
+    user_env: QBIT_WEBUI_USER
+    password_env: QBIT_WEBUI_PASSWORD
+    save_path: /data/downloads/ratio
+    tunnel: true
+  # seedit4.me (swizzin), behind basic auth.
+  - name: seedit4me
+    url: https://197.nl36.seedit4.me/qbittorrent
+    user_env: SEEDIT4ME_USERNAME
+    password_env: SEEDIT4ME_PASSWORD
+    basic_auth: true
+    manage_prefs: true
+    private_only: true
+    tl_registered_ip: 193.163.71.39
+  # Pulsed Media (PMSS): qBittorrent under the login's own path; its shared
+  # host's disk makes the API slow at times.
+  - name: pulsed
+    url: https://le4-0-76-79arkstream.pulsedmedia.com/user-{user}/qbittorrent
+    user_env: PULSED_USERNAME
+    password_env: PULSED_PASSWORD
+    basic_auth: true
+    manage_prefs: true
+    private_only: true
+    tl_registered_ip: 185.148.0.79
+    timeout_s: 90
+    ssh:
+      host: le4-0-76-79arkstream.pulsedmedia.com

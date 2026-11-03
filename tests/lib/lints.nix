@@ -748,16 +748,23 @@ in
               continue
           want = f"/run/stack-env/{c['stack']}.env"
           parts = {f"/run/stack-env/{c['stack']}.{p}.env" for p in c["envParts"]}
+          # Another stack's part named for this one (stacks/<other>/env.<this>.nix):
+          # its secrets stay stored once, in the other stack's file.
+          consumed = {f"/run/stack-env/{o['stack']}.{c['stack']}.env"
+                      for o in manifest if c["stack"] in o["envParts"]}
           for r in refs:
-              if r.strip() != want and r.strip() not in parts:
+              if r.strip() != want and r.strip() not in parts and r.strip() not in consumed:
                   errs.append(f"{c['stack']}: env_file is {r.strip()!r}; it must "
-                              f"be {want} (or a <stack>.<part>.env from an "
-                              f"env.<part>.nix) — the files stack-env-publish writes")
-          if c["fixtureKeys"] is None:
+                              f"be {want}, a <stack>.<part>.env from an "
+                              f"env.<part>.nix, or <other>.{c['stack']}.env from "
+                              f"stacks/<other>/env.{c['stack']}.nix — the files "
+                              f"stack-env-publish writes")
+          own = [r for r in refs if r.strip() not in consumed]
+          if own and c["fixtureKeys"] is None:
               errs.append(f"{c['stack']}: env_file but no "
                           f"tests/fixtures/stacks/{c['stack']}.sops.json — the "
                           f"suites cannot render this stack's env")
-          if not c["hasSecrets"]:
+          if own and not c["hasSecrets"]:
               warns.append(f"{c['stack']}: env_file but no secrets.sops.json "
                            f"yet — run secrets-gen/migrate-to-templates")
 
@@ -2273,9 +2280,14 @@ in
   # bind-mounted repo file re-bound by whatever deploy lands it.
   komodo-sync-coverage =
     let
-      stackInfo = map (n: {
+      stackInfo = map (n: rec {
         name = n;
         hasEnv = builtins.pathExists (../fixtures/stacks + "/${n}.sops.json");
+        # Stacks that render a part for this one (stacks/<other>/env.<n>.nix).
+        sources = lib.filter (o: o != n && builtins.pathExists (repo + "/stacks/${o}/env.${n}.nix")) stackNames;
+        sourcesReadShared = lib.any (
+          o: lib.hasInfix "shared \"" (builtins.readFile (repo + "/stacks/${o}/env.${n}.nix"))
+        ) sources;
         # env.nix or any env.<part>.nix (nixos/modules/stack-env.nix).
         readsShared = lib.any (
           f: lib.hasInfix "shared \"" (builtins.readFile (repo + "/stacks/${n}/${f}"))
@@ -2356,10 +2368,27 @@ in
               errs.append(f"{n}: config.environment is set — Komodo would write its own env "
                           f"file; secrets come only from /run/stack-env/{n}.env")
           env = c.get("additional_env_files", [])
-          secret_paths = {"secrets.sops.json", "../../secrets/shared.sops.json"}
+          source_paths = {f"../{o}/secrets.sops.json" for o in s["sources"]}
+          secret_paths = {"secrets.sops.json", "../../secrets/shared.sops.json"} | source_paths
           files = {f["path"]: f.get("requires") for f in c.get("config_files", [])
                    if f["path"] in secret_paths}
-          if s["hasEnv"]:
+          if s["sources"] and not s["hasEnv"]:
+              # Reads another stack's part by env_file only: nothing to
+              # interpolate, and that stack's ciphertext redeploys it.
+              if env:
+                  errs.append(f"{n}: its env is another stack's part, read by env_file — "
+                              f"no additional_env_files")
+              for pth in sorted(source_paths):
+                  if files.get(pth) != "Redeploy":
+                      errs.append(f"{n}: config_files must track {pth} as Redeploy — "
+                                  f"its env is rendered from it")
+              shared = files.get("../../secrets/shared.sops.json")
+              if s["sourcesReadShared"] and shared != "Redeploy":
+                  errs.append(f"{n}: the part it reads uses the shared file, so config_files "
+                              f"must track ../../secrets/shared.sops.json as Redeploy")
+              if not s["sourcesReadShared"] and shared is not None:
+                  errs.append(f"{n}: tracks the shared file but the part it reads never uses it")
+          elif s["hasEnv"]:
               if env != [{"path": f"/run/stack-env/{n}.env", "track": False}]:
                   errs.append(f"{n}: additional_env_files must be exactly "
                               f"[{{ path = \"/run/stack-env/{n}.env\", track = false }}] — "

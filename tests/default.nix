@@ -174,6 +174,7 @@ let
     silverbullet = callSuite ./suites/silverbullet.nix { };
     outline = callSuite ./suites/outline.nix { };
     victorialogs = callSuite ./suites/victorialogs.nix { };
+    ratio = callSuite ./suites/ratio.nix { };
   };
 
   # One fast suite per stack, for iterating on a single stack without booting

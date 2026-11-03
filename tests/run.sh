@@ -38,6 +38,7 @@
 #   ./tests/run.sh silverbullet   # heavy: git-sync vs a real Forgejo — mirror, remote-wins, canary
 #   ./tests/run.sh outline        # migrations, the local OIDC redirect leg, uid-1001 writes, backup
 #   ./tests/run.sh victorialogs   # heavy: journald -> alloy -> VictoriaLogs ingest + retention flags
+#   ./tests/run.sh ratio          # the ratio manager offline: media's env part, intake, autobrr filter
 #   ./tests/run.sh proton         # bannered listeners sans creds + the calm no-login export loop
 #   ./tests/run.sh excalidraw     # heavy: named-scene persistence through Postgres + the keyv/P3005 traps
 #   ./tests/run.sh grist          # boot-fatal OIDC discovery against an issuer stub, formulas in gVisor, the doc dumps
@@ -130,7 +131,7 @@ case "$TARGET" in
     ;;
 
   # Keep this arm one line starting with `vps |` — run-sh-suite-parity reads it.
-  vps | services | tailnet | authentik | paperless | backrest | rotation | gitops | forwardauth | forgejo | media | immich | books | automation | tracking | firefly | dawarich | vaultwarden | notes-sync | util | windmill | restore | tandoor | wger | mealie | actual | wealthfolio | gatus | docspace | beszel | journald-logging | silverbullet | outline | victorialogs | proton | excalidraw | grist | penpot)
+  vps | services | tailnet | authentik | paperless | backrest | rotation | gitops | forwardauth | forgejo | media | immich | books | automation | tracking | firefly | dawarich | vaultwarden | notes-sync | util | windmill | restore | tandoor | wger | mealie | actual | wealthfolio | gatus | docspace | beszel | journald-logging | silverbullet | outline | victorialogs | ratio | proton | excalidraw | grist | penpot)
     exec nix-build tests "${NIX_ARGS[@]}" -A "checks.$TARGET" --no-out-link
     ;;
 

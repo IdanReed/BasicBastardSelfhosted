@@ -122,14 +122,16 @@
       "paths": [
         "/mnt/slow/books",
         "/mnt/slow/photos",
-        "/mnt/slow/proton-mail-archive"
+        "/mnt/slow/proton-mail-archive",
+        "/mnt/slow/ratio-manager"
       ],
       "excludes": [
         "**/cache/**",
         "**/@eaDir/**",
         "**/pgdata/**",
         "/mnt/slow/photos/thumbs/**",
-        "/mnt/slow/photos/encoded-video/**"
+        "/mnt/slow/photos/encoded-video/**",
+        "/mnt/slow/ratio-manager/parquet/**"
       ],
       "schedule": {
         "cron": "0 4 * * *",

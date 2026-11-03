@@ -245,6 +245,15 @@
 		reverse_proxy localhost:10053
 	}
 
+	@ratio host ratio.svc.idanreed.com
+	handle @ratio {
+		# The ratio manager's UI and API add to and remove from the seedboxes:
+		# forward auth bound to Admin. autobrr's webhook never comes this way
+		# (compose network only), and the SSE stream flushes through.
+		import protected
+		reverse_proxy localhost:10060
+	}
+
 	@seerr host seerr.svc.idanreed.com
 	handle @seerr {
 		# Session auth against Jellyfin accounts; its mobile and API clients

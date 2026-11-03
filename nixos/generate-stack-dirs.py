@@ -164,6 +164,9 @@ root:root is fine and any hand-fix is futile: entry.sh runs
 `chown -R $PUID:$PGID /app` — which includes the bind-mounted /app/data —
 on EVERY start, then gosu-drops to 911:911. This ends up 911:911 within
 seconds of first `up` regardless of the rule.""",
+    "ratio": """\
+Every directory is 1000:1000: ratio-manager and autobrr both run as
+`user: 1000:1000`, and neither image chowns.""",
     "media": """\
 Declared here rather than left to docker's create-on-mount, which is what
 made seerr crash-loop on first deploy (finding #14), and because nothing
@@ -361,7 +364,21 @@ the container repairs it. FILE_STORAGE=local makes this the object store
 for every attachment, so a root-owned copy is a wiki that works until the
 first upload.""",
     },
-    # --- media: autobrr ------------------------------------------------
+    # --- ratio: the manager ---------------------------------------------
+    "/mnt/fast/ratio-manager": {
+        "owner": ("1000", "1000"),
+        "note": """\
+1000:1000 — compose runs ratio-manager as `user: 1000:1000`; it writes its
+SQLite database (settings, rollups, the release book) and ssh's known_hosts
+here.""",
+    },
+    "/mnt/slow/ratio-manager": {
+        "owner": ("1000", "1000"),
+        "note": """\
+1000:1000 — ratio-manager appends its event log (events/), the nightly
+Parquet export (parquet/) and the one-time backfill here.""",
+    },
+    # --- ratio: autobrr ------------------------------------------------
     "/mnt/fast/autobrr": {
         "owner": ("1000", "1000"),
         "note": """\

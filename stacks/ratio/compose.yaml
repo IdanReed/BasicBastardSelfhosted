@@ -1,0 +1,100 @@
+# Ratio — TorrentLeech ratio building across home's qBittorrent (the media
+# stack's, behind the VPN) and the rented seedboxes. Port 10060 per
+# docs/services.md (the media block).
+#
+# ratio-manager (github.com/IdanReed/ratio-manager) is the only thing that
+# adds to or removes from a box: sensors (autobrr's announces, the scout's
+# listing scans and scrapes, each box's state) feed an event bus, the baseline
+# policy decides, and every action passes its guard — freeleech and private
+# only, our clients never trade (mutual bans + a peer check), DHT/PeX/LSD off,
+# hit-and-run, disk, traffic allowance. A leak or a self-trade halts it until
+# someone clears the halt in its UI. Everything it sees and does is appended
+# to the event log on /mnt/slow, the training dataset.
+#
+# Invariants:
+#   - autobrr adds to no box. Its one filter (declared by the manager) hands
+#     every announce to the manager's intake by webhook; autobrr-init declares
+#     only the account, the indexer and the IRC network.
+#   - Secrets are the media stack's (stored once in stacks/media/
+#     secrets.sops.json), rendered for this stack by stacks/media/
+#     env.ratio.nix into /run/stack-env/media.ratio.env.
+#   - The manager reaches Prowlarr and home's qBittorrent (gluetun:8080) on the
+#     media stack's network, so media must be up for it to start.
+#   - registry.yaml (which boxes exist and how to reach them) is git; limits
+#     and weights are settings, edited in the UI.
+
+services:
+  ratio-manager:
+    image: ghcr.io/idanreed/ratio-manager:0.1.0
+    container_name: ratio_manager
+    user: "1000:1000"
+    command: ["serve"]
+    env_file: /run/stack-env/media.ratio.env
+    environment:
+      - RATIO_REGISTRY=/etc/ratio-manager/registry.yaml
+      - RATIO_DATA=/data
+      - RATIO_SLOW=/slow
+      - RATIO_LISTEN=0.0.0.0:8080
+      - RATIO_DRY_RUN=false
+    volumes:
+      - ./registry.yaml:/etc/ratio-manager/registry.yaml:ro
+      - /mnt/fast/ratio-manager:/data
+      - /mnt/slow/ratio-manager:/slow
+    ports:
+      - '127.0.0.1:10060:8080'
+    networks:
+      # autobrr's webhook arrives on default; Prowlarr and home's qBittorrent
+      # live on media's network; ntfy on homelab.
+      - default
+      - media
+      - homelab
+    healthcheck:
+      test: ['CMD', 'ratio-manager', 'healthcheck']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # TorrentLeech IRC: hears #tlannounces (nick TL_NICK) and hands every
+  # announce to ratio-manager. No published port.
+  autobrr:
+    image: ghcr.io/autobrr/autobrr:v1.89.0
+    container_name: autobrr
+    # The image runs as root unless told otherwise.
+    user: "1000:1000"
+    environment:
+      - AUTOBRR__HOST=0.0.0.0
+      - AUTOBRR__CHECK_FOR_UPDATES=false
+      - AUTOBRR__LOG_LEVEL=INFO
+    volumes:
+      - /mnt/fast/autobrr:/config
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:7474/api/healthz/liveness']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  autobrr-init:
+    image: python:3.13-alpine
+    container_name: ratio_autobrr_init
+    entrypoint: ['python3', '-u', '/init/autobrr-init.py']
+    depends_on:
+      autobrr:
+        condition: service_healthy
+    env_file: /run/stack-env/media.ratio.env
+    environment:
+      - AUTOBRR_USER=idan
+      - TL_NICK=Amendable4408
+    volumes:
+      - ./autobrr-init.py:/init/autobrr-init.py:ro
+    restart: "no"
+
+networks:
+  media:
+    external: true
+    name: media_default
+  homelab:
+    external: true

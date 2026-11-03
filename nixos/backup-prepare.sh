@@ -206,6 +206,11 @@ sqlite_backup bazarr         /mnt/fast/bazarr/config/db/bazarr.db
 sqlite_backup jellyfin       /mnt/fast/jellyfin/config/data/jellyfin.db
 sqlite_backup jellyfin-lib   /mnt/fast/jellyfin/config/data/library.db
 sqlite_backup seerr          /mnt/fast/seerr/config/db/db.sqlite3
+# The ratio manager: settings and their audit, the release book, race
+# outcomes. Its event log on /mnt/slow is plain append-only files, raw-copied
+# by the slow plan. autobrr's database holds its filter and IRC state.
+sqlite_backup ratio-manager  /mnt/fast/ratio-manager/manager.db
+sqlite_backup autobrr        /mnt/fast/autobrr/autobrr.db
 # Cleanuparr's EF-Core sqlite filename is UNVERIFIED (v2 creates it at first
 # setup) — raw-copy path only until it is pinned down.
 
