@@ -35,7 +35,7 @@
 
 let
   stackImages = [
-    images."ghcr_io_idanreed_ratio-manager_0_1_0"
+    images."ghcr_io_idanreed_ratio-manager_0_1_1"
     images."ghcr_io_autobrr_autobrr_v1_89_0"
     images."python_3_13-alpine"
   ];
