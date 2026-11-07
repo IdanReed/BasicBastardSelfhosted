@@ -22,8 +22,8 @@
   "alpine_3_21" = {
     composeRef = "alpine:3.21";
     imageName = "alpine";
-    imageDigest = "sha256:ee16d92f96db08d9d2d07da48555a27f3a69d8f0759021dbc601195ed0d2b5bd";
-    hash = "sha256-5aA403SJmONLsjVDITqu5Z1NIoDGxJ3/asNQH363Tvw=";
+    imageDigest = "sha256:87a4361f6c819618a6bafa2ed5228714cb0bb22195d2b49c95eb26799990128a";
+    hash = "sha256-FN2S2TV6SzwJ2afjd3sm1Vext5VryDo5Rl6e+GkEm74=";
     finalImageName = "alpine";
     finalImageTag = "3.21";
   };
@@ -102,8 +102,8 @@
   "eclipse-mosquitto_2_0_22" = {
     composeRef = "eclipse-mosquitto:2.0.22";
     imageName = "eclipse-mosquitto";
-    imageDigest = "sha256:09b62ff32c2e7b64d4b431b9a89236073289b68db273de2b089edeb9b0d92b5c";
-    hash = "sha256-5tyaW/UTcIJdTXaCQVHoORuhnCoQfdkaMcULR0SJACA=";
+    imageDigest = "sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279";
+    hash = "sha256-5UOcWPFCXDwQkXDZ0vu1+hG8gTrS3MGrWiG4dU7e+c0=";
     finalImageName = "eclipse-mosquitto";
     finalImageTag = "2.0.22";
   };
@@ -267,13 +267,13 @@
     finalImageName = "ghcr.io/idanreed/caddy-cloudflare";
     finalImageTag = "2.11.2-cf0.2.4";
   };
-  "ghcr_io_idanreed_ratio-manager_0_1_1" = {
-    composeRef = "ghcr.io/idanreed/ratio-manager:0.1.1";
+  "ghcr_io_idanreed_ratio-manager_0_1_2" = {
+    composeRef = "ghcr.io/idanreed/ratio-manager:0.1.2";
     imageName = "ghcr.io/idanreed/ratio-manager";
-    imageDigest = "sha256:aa5c539ae01a477b31e315a9302ceaf75b407bfbf9960e240488d3cbf1ea1294";
-    hash = "sha256-3A+A5XNoossFRIN7VHAStDT4hpgU7QmW187mePcELo4=";
+    imageDigest = "sha256:4251e22f2dad61fa57db3e9b3b3d77585930787d5eb1ae1ac7aef009f735a669";
+    hash = "sha256-5q48f7mzVAfBO58vkvLNFReLdEUGVNAXunsNyiPMEoU=";
     finalImageName = "ghcr.io/idanreed/ratio-manager";
-    finalImageTag = "0.1.1";
+    finalImageTag = "0.1.2";
   };
   "ghcr_io_immich-app_immich-machine-learning_v3_1_0" = {
     composeRef = "ghcr.io/immich-app/immich-machine-learning:v3.1.0";
@@ -654,8 +654,8 @@
   "python_3_13-alpine" = {
     composeRef = "python:3.13-alpine";
     imageName = "python";
-    imageDigest = "sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8";
-    hash = "sha256-+NTtVPAvrdoPnc8ZAvPAfXNp5ykJnec3JhWYguEH/v0=";
+    imageDigest = "sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca";
+    hash = "sha256-8rBNmIUAVKlZzVE3hoT3qLdR9u1sOQq19cD5p/H8NR8=";
     finalImageName = "python";
     finalImageTag = "3.13-alpine";
   };
@@ -670,8 +670,8 @@
   "redis_7_4-alpine" = {
     composeRef = "redis:7.4-alpine";
     imageName = "redis";
-    imageDigest = "sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f";
-    hash = "sha256-mVtsVXQfyxTu+AbEZaAspy3d3/Ub5x8pnJi0rJjPD1o=";
+    imageDigest = "sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b";
+    hash = "sha256-OnfGvia5w70QNYAe4r4b8/pS/FHSkP8ifw0I1FP2KYM=";
     finalImageName = "redis";
     finalImageTag = "7.4-alpine";
   };

@@ -25,7 +25,7 @@
 
 services:
   ratio-manager:
-    image: ghcr.io/idanreed/ratio-manager:0.1.1
+    image: ghcr.io/idanreed/ratio-manager:0.1.2
     container_name: ratio_manager
     user: "1000:1000"
     command: ["serve"]

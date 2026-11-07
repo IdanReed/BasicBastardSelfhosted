@@ -14,7 +14,8 @@
 #     container is taken (an `announce` event), one from the host is refused.
 #   - **autobrr-init declares its half and exits 0**, and the manager declares
 #     the intake filter (webhook to ratio-manager) over autobrr's API.
-#   - **Settings validate**: a bad document is refused, a good one is stored
+#   - **Settings change only through forward auth** (403 without its
+#     header), and validate: a bad document is refused, a good one is stored
 #     with an audit row.
 #
 # Documented gaps:
@@ -35,7 +36,7 @@
 
 let
   stackImages = [
-    images."ghcr_io_idanreed_ratio-manager_0_1_1"
+    images."ghcr_io_idanreed_ratio-manager_0_1_2"
     images."ghcr_io_autobrr_autobrr_v1_89_0"
     images."python_3_13-alpine"
   ];
@@ -201,16 +202,21 @@ pkgs.testers.runNixOSTest {
             timeout=180,
         )
 
-    with subtest("settings: a bad document is refused, a good one stored and audited"):
+    with subtest("settings: only through forward auth; a bad document is refused, a good one stored and audited"):
+        good = f"-d '{{\"settings\":{{\"scoring\":{{\"swap_margin\":2.0}}}}}}' {BASE}/api/v1/settings"
         code = services_vm.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' "
+            f"curl -s -o /dev/null -w '%{{http_code}}' -X PUT -H 'Content-Type: application/json' {good}"
+        ).strip()
+        assert code == "403", f"a settings change without forward auth was not refused: {code}"
+        # Caddy's forward auth sets this header (and strips a client's); here
+        # the test stands in for it.
+        fwd = "-H 'X-Authentik-Username: test'"
+        code = services_vm.succeed(
+            f"curl -s -o /dev/null -w '%{{http_code}}' -X PUT {fwd} -H 'Content-Type: application/json' "
             f"-d '{{\"settings\":{{\"policy\":{{\"home\":\"yolo\"}}}}}}' {BASE}/api/v1/settings"
         ).strip()
         assert code == "422", code
-        services_vm.succeed(
-            "curl -fsS -X PUT -H 'Content-Type: application/json' "
-            f"-d '{{\"settings\":{{\"scoring\":{{\"swap_margin\":2.0}}}}}}' {BASE}/api/v1/settings | jq -e .ok"
-        )
+        services_vm.succeed(f"curl -fsS -X PUT {fwd} -H 'Content-Type: application/json' {good} | jq -e .ok")
         services_vm.succeed(f"curl -fsS {BASE}/api/v1/settings/audit | jq -e 'length >= 1'")
 
     with subtest("10060 answers on loopback and nowhere else"):
