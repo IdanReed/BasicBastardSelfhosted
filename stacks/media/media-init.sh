@@ -537,6 +537,32 @@ for impl, app in (("Radarr", ARRS["radarr"]), ("Sonarr", ARRS["sonarr"])):
     change(f"prowlarr: added {impl} application (fullSync — indexers pushed to {app['base']})")
 
 # ---------------------------------------------------------------------------
+# Prowlarr: sync profiles
+# ---------------------------------------------------------------------------
+# A sync profile decides which searches the arrs may run against an indexer.
+# "Standard" is Prowlarr's own (RSS, automatic and interactive search) and is
+# only looked up; any other is created with its flags and reset to them.
+INTERACTIVE_ONLY = ("Interactive only",
+                    {"enableRss": False, "enableAutomaticSearch": False,
+                     "enableInteractiveSearch": True})
+
+
+def sync_profile(profile_name, flags):
+    profiles = req("GET", f"{PROWLARR}/api/v1/appprofile", PKEY) or []
+    prof = next((p for p in profiles if p.get("name") == profile_name), None)
+    if profile_name == "Standard" and prof is None:
+        raise ApiError(0, "no Standard sync profile")
+    if prof is None:
+        prof = req("POST", f"{PROWLARR}/api/v1/appprofile", PKEY,
+                   dict(flags, name=profile_name, minimumSeeders=1))
+        change(f"prowlarr: added the {profile_name!r} sync profile ({flags})")
+    elif profile_name != "Standard" and any(prof.get(k) != v for k, v in flags.items()):
+        req("PUT", f"{PROWLARR}/api/v1/appprofile/{prof['id']}", PKEY, dict(prof, **flags))
+        change(f"prowlarr: {profile_name!r} sync profile reset to {flags}")
+    return prof
+
+
+# ---------------------------------------------------------------------------
 # Prowlarr: the Armiger indexer (Bitmagnet behind Armiger's filter)
 # ---------------------------------------------------------------------------
 # A Generic Torznab indexer at Armiger's proxy, never at Bitmagnet directly, so
@@ -551,6 +577,11 @@ for impl, app in (("Radarr", ARRS["radarr"]), ("Sonarr", ARRS["sonarr"])):
 # fill, INDEX_WAIT in all; but when neither Armiger nor qbittorrent (same netns)
 # answers after TUNNEL_WAIT, the tunnel is down and it gives up at once. Once
 # the indexer exists the whole step is a lookup.
+#
+# It sits on the "Interactive only" sync profile: TorrentLeech is the arrs'
+# automatic source, and a public release is picked by hand. Radarr and Sonarr
+# have no fallback indexer — with both automatic, whichever release scores
+# higher wins — so the public index is not automatic at all.
 ARMIGER = "http://gluetun:8097/torznab"
 ARMIGER_NAME = "Armiger (Bitmagnet)"
 TUNNEL_WAIT = 120
@@ -580,8 +611,19 @@ def netns_up():
 
 
 indexers = req("GET", f"{PROWLARR}/api/v1/indexer", PKEY) or []
-if any(i.get("name") == ARMIGER_NAME for i in indexers):
-    log("OK", f"prowlarr: {ARMIGER_NAME} indexer present")
+armiger = next((i for i in indexers if i.get("name") == ARMIGER_NAME), None)
+if armiger is not None:
+    try:
+        prof = sync_profile(*INTERACTIVE_ONLY)
+        if armiger.get("appProfileId") != prof["id"]:
+            req("PUT", f"{PROWLARR}/api/v1/indexer/{armiger['id']}?forceSave=true",
+                PKEY, dict(armiger, appProfileId=prof["id"]), timeout=120)
+            change(f"prowlarr: {ARMIGER_NAME} moved to the {INTERACTIVE_ONLY[0]!r} sync profile")
+        else:
+            log("OK", f"prowlarr: {ARMIGER_NAME} indexer present on {INTERACTIVE_ONLY[0]!r}")
+    except ApiError as e:
+        log("WARN", f"prowlarr: could not move {ARMIGER_NAME} to "
+                    f"{INTERACTIVE_ONLY[0]!r} ({e}) - the next media-init run retries")
 else:
     start = time.time()
     deadline = start + INDEX_WAIT
@@ -606,7 +648,7 @@ else:
                     f"search finds nothing - {ARMIGER_NAME} NOT added; the next "
                     f"media-init run adds it")
     else:
-        profiles = req("GET", f"{PROWLARR}/api/v1/appprofile", PKEY) or []
+        prof = sync_profile(*INTERACTIVE_ONLY)
         tmpl = next(i for i in req("GET", f"{PROWLARR}/api/v1/indexer/schema", PKEY)
                     if i.get("implementation") == "Torznab"
                     and i.get("name") == "Generic Torznab")
@@ -617,7 +659,7 @@ else:
                 f["value"] = "/api"
         tmpl.update({
             "name": ARMIGER_NAME, "enable": True, "priority": 25, "tags": [],
-            "appProfileId": profiles[0]["id"] if profiles else 1,
+            "appProfileId": prof["id"],
         })
         try:
             req("POST", f"{PROWLARR}/api/v1/indexer", PKEY, tmpl, timeout=120)
@@ -630,13 +672,13 @@ else:
                         f"media-init run retries")
 
 # ---------------------------------------------------------------------------
-# Prowlarr: TorrentLeech, interactive only
+# Prowlarr: TorrentLeech, the arrs' automatic source
 # ---------------------------------------------------------------------------
-# A private tracker with a ratio to keep, so the arrs must never grab from it
-# on their own: it sits on a sync profile with RSS and automatic search off and
-# interactive search on, and is used only for a release picked by hand in an
-# arr's Interactive Search. To let the arrs use it automatically, set its
-# sync profile in TL_INDEXERS to "Standard".
+# A private tracker on the "Standard" sync profile: every Seerr request and
+# every arr search grabs from it. It has a ratio to keep, and every grab that
+# is not freeleech spends the account's buffer (upload minus download), so a
+# large batch of requests needs a budget. To take it back to hand-picked
+# releases only, set its sync profile in TL_INDEXERS to INTERACTIVE_ONLY.
 #
 # Its torrents carry the private flag, so qBittorrent never uses DHT, PeX or
 # LSD for them although all three stay on for the public path (Bitmagnet's
@@ -651,12 +693,12 @@ else:
 #
 # A second copy of the account, "TorrentLeech (freeleech)", lists freeleech
 # releases only and sits on a sync profile with every search off: the arrs
-# never use it, and the ratio picker searches it — every result a candidate,
+# never use it, and the ratio manager's scout reads it — every result a candidate,
 # where the full listing is mostly not freeleech.
 TL_INDEXERS = [
     # (indexer name, sync profile, profile flags, freeleech-only listing)
-    ("TorrentLeech", "Interactive only",
-     {"enableRss": False, "enableAutomaticSearch": False, "enableInteractiveSearch": True},
+    ("TorrentLeech", "Standard",
+     {"enableRss": True, "enableAutomaticSearch": True, "enableInteractiveSearch": True},
      False),
     ("TorrentLeech (freeleech)", "Picker only",
      {"enableRss": False, "enableAutomaticSearch": False, "enableInteractiveSearch": False},
@@ -667,17 +709,7 @@ tl_pass = env.get("TORRENTLEECH_PASSWORD") or ""
 
 
 def tl_indexer(name, profile_name, flags, freeleech):
-    profiles = req("GET", f"{PROWLARR}/api/v1/appprofile", PKEY) or []
-    prof = next((p for p in profiles if p.get("name") == profile_name), None)
-    if profile_name == "Standard" and prof is None:
-        raise ApiError(0, "no Standard sync profile")
-    if prof is None:
-        prof = req("POST", f"{PROWLARR}/api/v1/appprofile", PKEY,
-                   dict(flags, name=profile_name, minimumSeeders=1))
-        change(f"prowlarr: added the {profile_name!r} sync profile ({flags})")
-    elif profile_name != "Standard" and any(prof.get(k) != v for k, v in flags.items()):
-        req("PUT", f"{PROWLARR}/api/v1/appprofile/{prof['id']}", PKEY, dict(prof, **flags))
-        change(f"prowlarr: {profile_name!r} sync profile reset to {flags}")
+    prof = sync_profile(profile_name, flags)
 
     indexers = req("GET", f"{PROWLARR}/api/v1/indexer", PKEY) or []
     have = next((i for i in indexers if i.get("name") == name), None)
