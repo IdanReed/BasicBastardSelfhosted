@@ -324,26 +324,28 @@ else:
 # connections) let a few slow torrents hold every slot while a bulk Seerr
 # request waits in the queue. The tunnel, not the slot count, is the ceiling;
 # slow torrents do not count against the limits, and Cleanuparr removes the
-# stalled ones. max_connec rises with the slots, or 100 torrents share 500 peers,
+# stalled ones. max_connec rises with the slots, or the torrents share 500 peers,
 # and so does connection_speed (new outgoing connections per second, default
 # 30), or a fresh batch takes minutes to reach its peers.
 #
-# Everything seeds indefinitely: no ratio or seeding-time limit, upload and
-# torrent slots high enough that no finished torrent waits queued, and a
-# global upload cap (100 MiB/s, about 90% of the line's measured 926 Mbit/s
-# upload, so a full uplink still leaves room) as the only brake on upload.
+# Home does not seed: a torrent stops the moment it completes (ratio limit 0,
+# action stop), and the arrs' "remove completed" then drops it from the client
+# once imported; the library copy is a hardlink and stays. Upload is capped at
+# 5 MiB/s for the trading a download needs. Every TorrentLeech download is
+# therefore a hit-and-run unless the account is exempt; ratio is built on the
+# seedboxes (stacks/ratio), not here.
 #
-# Downloads are capped at 30 MiB/s: everything rides one VPN tunnel, and
-# hundreds of torrent connections pulling 70+ MiB/s through it filled its
-# queue — 25% loss, round trips tripled, uploads collapsed to a few hundred
-# KB/s. At 30 the tunnel stays loss-free and upload ran 3.5x higher.
-# Radarr's "remove completed" never fires while nothing stops seeding. Upload
-# slots are fixed at 20 a torrent (the default 4 serves a handful of a fresh
-# release's leechers). Not rate-based (upload_slots_behavior 1): that opens a
-# slot only when upload rises, so from a standing start it choked every
-# interested peer and uploaded nothing.
+# Downloads get the tunnel: 60 MiB/s, about 500 Mbit/s of the 900 Mbit/s
+# line, which leaves the household room. Past ~50 MiB/s the one VPN tunnel
+# loses packets (a few percent at 60, 25% at 70+ across hundreds of
+# connections); with nothing seeding that costs only retransmits. 30 active
+# downloads, not 100: the slots share one tunnel, so fewer finish sooner, and
+# a slow one stops counting against them. Upload slots are fixed at 20 a torrent
+# (the default 4 serves a handful of a fresh release's leechers). Not
+# rate-based (upload_slots_behavior 1): that opens a slot only when upload
+# rises, so from a standing start it choked every interested peer.
 QBIT_LIMITS = {
-    "max_active_downloads": 100,
+    "max_active_downloads": 30,
     "max_active_torrents": 1100,
     "max_active_uploads": 1000,
     "max_uploads": 200,
@@ -352,9 +354,11 @@ QBIT_LIMITS = {
     "max_connec": 2000,
     "connection_speed": 100,
     "dont_count_slow_torrents": True,
-    "up_limit": 100 * 1024 * 1024,
-    "dl_limit": 30 * 1024 * 1024,
-    "max_ratio_enabled": False,
+    "up_limit": 5 * 1024 * 1024,
+    "dl_limit": 60 * 1024 * 1024,
+    "max_ratio_enabled": True,
+    "max_ratio": 0,
+    "max_ratio_act": 0,
     "max_seeding_time_enabled": False,
     "max_inactive_seeding_time_enabled": False,
 }
@@ -682,9 +686,9 @@ else:
 #
 # Its torrents carry the private flag, so qBittorrent never uses DHT, PeX or
 # LSD for them although all three stay on for the public path (Bitmagnet's
-# magnets need DHT). Seeding has no ratio or time limit (QBIT_LIMITS), and
-# Cleanuparr's stall rule covers public torrents only, so nothing here can
-# cause a hit-and-run.
+# magnets need DHT). Home stops a torrent the moment it completes
+# (QBIT_LIMITS), so every grab that needs seed time is a hit-and-run unless
+# the account is exempt.
 #
 # Skipped while the account is a changeme placeholder. Prowlarr tests the
 # login when the indexer is created, so bad credentials are a WARN and the

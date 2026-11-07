@@ -24,14 +24,11 @@ tl:
   rss_key_env: TL_RSS_KEY
   rss_url: "https://rss.torrentleech.org/{key}"
 boxes:
-  # The media stack's qBittorrent, in gluetun's netns. Its client-wide
-  # preferences belong to media-init.
-  - name: home
-    url: http://gluetun:8080
-    user_env: QBIT_WEBUI_USER
-    password_env: QBIT_WEBUI_PASSWORD
-    save_path: /data/downloads/ratio
-    tunnel: true
+  # Home (the media stack's qBittorrent) is not a box: it downloads the
+  # library and seeds nothing (media-init's QBIT_LIMITS). To bring it back:
+  # name home, url http://gluetun:8080, user_env QBIT_WEBUI_USER,
+  # password_env QBIT_WEBUI_PASSWORD, save_path /data/downloads/ratio,
+  # tunnel true, and lift the seeding stop.
   # seedit4.me (swizzin), behind basic auth.
   - name: seedit4me
     url: https://197.nl36.seedit4.me/qbittorrent
