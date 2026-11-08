@@ -2127,6 +2127,9 @@ pkgs.testers.runNixOSTest {
         for port in range(10050, 10060):
             outsider.fail(f"nc -z -w 5 services-vm {port}")
 
+    with subtest("jellyfin answers the LAN on 8096, its one bare publish"):
+        outsider.wait_until_succeeds("nc -z -w 5 services-vm 8096", timeout=120)
+
     # -----------------------------------------------------------------------
     # Nothing failed that the suite did not fail on purpose
     # -----------------------------------------------------------------------

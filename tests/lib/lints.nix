@@ -991,6 +991,14 @@ in
               "front of it.",
           ("notes-sync", "22000:22000/udp"):
               "Same as the tcp entry: BEP's QUIC transport.",
+          ("media", "8096:8096"):
+              "Jellyfin for LAN clients (TVs, phones at home) at the port its "
+              "apps expect, without the tailnet. Grants nothing the Caddy "
+              "route does not: that route has no forward auth (it would break "
+              "every native client), so Jellyfin's own login (LDAP and the "
+              "local admin) is the only control on both paths. LAN-reachable "
+              "including the IoT VLAN (docker DNATs before INPUT), plain HTTP "
+              "there.",
       }
       used = set()
 

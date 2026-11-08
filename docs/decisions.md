@@ -241,6 +241,10 @@ Open security items are tracked privately, outside this public repo.
   cache, the attached drive, the Proxmox snippet). Proxmox root is
   root-equivalent on the VM anyway. Cleanup, after the second boot: `qm set
   <vmid> --delete cicustom`, delete the snippet, remove the guest cache.
+- **AS-19 — Jellyfin's 8096 is LAN-reachable,** IoT VLAN included, in plain
+  HTTP, and tailnet-reachable without Caddy: published bare for LAN clients.
+  Its Caddy route has no forward auth either, so Jellyfin's own login (LDAP
+  and the local admin) is the only control on every path.
 - **Secrets on argv in two one-shots.** `forgejo-init.sh` passes the OIDC
   secret to `forgejo admin auth add-oauth --secret`, and `syncthing generate`
   takes the GUI password as a flag; neither CLI has a file or env alternative,

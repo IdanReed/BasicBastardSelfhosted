@@ -105,8 +105,8 @@ services:
         condition: service_completed_successfully
     ports:
       - '127.0.0.1:10201:8384'
-      # 🚨 BARE PUBLISHES — the only ones in the fleet, and 22000 is reachable
-      # from the whole LAN (docker DNATs in nat/PREROUTING, which the host
+      # 🚨 BARE PUBLISHES — with Jellyfin's 8096, the only ones in the fleet,
+      # and 22000 is reachable from the whole LAN (docker DNATs in nat/PREROUTING, which the host
       # firewall's INPUT-only filtering never sees). BEP peers must dial THIS
       # host, and a loopback publish would leave only the public relay pool.
       # The only control in front of this port is BEP's mutual device-certificate

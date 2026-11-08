@@ -292,6 +292,15 @@ services:
         condition: service_completed_successfully
     ports:
       - '127.0.0.1:10050:8096'
+      # 🚨 BARE PUBLISH: LAN clients (TVs, phones at home) reach Jellyfin
+      # directly at 10.0.0.3:8096, the port its apps expect, without the
+      # tailnet. Docker DNATs in nat/PREROUTING, so the host firewall never
+      # sees it: the whole LAN reaches it, IoT VLAN included, and so does the
+      # tailnet, without Caddy. Caddy's route has no forward auth either (it
+      # would break every native client), so Jellyfin's own login (LDAP and the
+      # local admin) is the only control on both paths; on the LAN it is plain
+      # HTTP. tests/lib/lints.nix carries the named exemption.
+      - '8096:8096'
     volumes:
       - /mnt/fast/jellyfin/config:/config
       - /mnt/fast/jellyfin/cache:/cache

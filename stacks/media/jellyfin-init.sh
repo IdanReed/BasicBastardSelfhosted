@@ -139,9 +139,10 @@ if not completed:
     call("/Startup/User", "POST", {"Name": USER, "Password": PASSWORD})
     change(f"admin {USER} created")
 
-    # Tailnet-only behind Caddy, published on loopback. "Remote access" here
-    # means "serve requests that did not come from a local subnet", which
-    # Caddy's forwarded traffic is. EnableAutomaticPortMapping is [Required]
+    # Behind Caddy on the tailnet, and published bare on 8096 for the LAN.
+    # "Remote access" here means "serve requests that did not come from a
+    # local subnet", which both are: Jellyfin's local subnet is its container
+    # network. EnableAutomaticPortMapping is [Required]
     # in the DTO even though it is obsolete — and it stays false: no UPnP.
     call("/Startup/RemoteAccess", "POST", {
         "EnableRemoteAccess": True,
