@@ -2,7 +2,8 @@
 # jellyfin-config-init — what has to be on disk BEFORE jellyfin starts. Runs in
 # python:3.13-alpine as a oneshot; jellyfin depends on it completing.
 #
-#   1. config/encoding.xml, seeded once (VA-API on). There is no env var for
+#   1. config/encoding.xml, seeded once (software transcode until the A380
+#      is in). There is no env var for
 #      any EncodingOptions field and the API needs an admin token that does not
 #      exist yet, so a file is the only channel. Seed-if-absent, NOT merge —
 #      jellyfin rewrites it whenever an admin saves the Transcoding page.
@@ -67,7 +68,7 @@ else:
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     shutil.copyfile("/template/encoding.xml", dest + ".tmp")
     os.replace(dest + ".tmp", dest)
-    change(f"seeded {dest} (vaapi)")
+    change(f"seeded {dest} (software transcode)")
 
 # 2. The LDAP plugin.
 with open("/template/jellyfin-ldap.json") as fh:

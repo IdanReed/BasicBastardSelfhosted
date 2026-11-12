@@ -13,15 +13,16 @@
   unlike system.xml. Jellyfin rewrites this only when an admin saves the
   Transcoding page.
 
-  `vaapi` matches the compose file's /dev/dri bind + `c 226:* rmw` cgroup rule
-  (the Arc A380's render node). It is correct for both the pre-10.10 string
-  schema and the 10.10+ HardwareAccelerationType enum, whose members are
-  deliberately lowercase. With no /dev/dri present (the VM suites) Jellyfin
-  logs a probe failure and falls back to software transcode — the same
-  degradation the bind-mount-instead-of-devices trick buys.
+  `none` (software transcode) until the Arc A380 is in the host: without its
+  render node (/dev/dri/renderD128) a `vaapi` setting does NOT fall back to
+  software — Jellyfin still builds an h264_vaapi command, ffmpeg exits 187 and
+  playback fails for anything a client cannot direct-play (AV1 on most TVs).
+  Once the A380's render node exists, set `vaapi` here AND on the Transcoding
+  page (this file is seeded once): the compose file's /dev/dri bind and
+  `c 226:* rmw` cgroup rule are already in place. Enum members are lowercase.
 -->
 <EncodingOptions>
-  <HardwareAccelerationType>vaapi</HardwareAccelerationType>
+  <HardwareAccelerationType>none</HardwareAccelerationType>
   <VaapiDevice>/dev/dri/renderD128</VaapiDevice>
   <EnableHardwareEncoding>true</EnableHardwareEncoding>
   <!-- x265 is ENFORCED fleet-wide: the transcoder must be allowed to emit it,
