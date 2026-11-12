@@ -526,10 +526,33 @@ for name, a in ARRS.items():
 PROWLARR = "http://prowlarr:9696"
 PKEY = env["PROWLARR__AUTH__APIKEY"]
 wait_api("prowlarr", f"{PROWLARR}/api/v1/system/status", PKEY)
+
+# TorrentLeech files anime films and series under Anime (Torznab 5070), not
+# Movies or TV, so both apps ask for 5070 as well or never see them. Sonarr's
+# animeSyncCategories reaches only series typed anime; 5070 in its standard
+# list covers the rest. Reconciled on every run, not only at creation.
+SYNC_EXTRA = {"Radarr": [5070], "Sonarr": [5070]}
+
+
+def add_sync_categories(body, extra):
+    """Add `extra` to the body's syncCategories; True when anything changed."""
+    for f in body.get("fields", []):
+        if f.get("name") == "syncCategories":
+            missing = [c for c in extra if c not in (f.get("value") or [])]
+            f["value"] = (f.get("value") or []) + missing
+            return bool(missing)
+    return False
+
+
 apps = req("GET", f"{PROWLARR}/api/v1/applications", PKEY) or []
 for impl, app in (("Radarr", ARRS["radarr"]), ("Sonarr", ARRS["sonarr"])):
-    if any(x.get("implementation") == impl for x in apps):
-        log("OK", f"prowlarr: {impl} application present")
+    have = next((x for x in apps if x.get("implementation") == impl), None)
+    if have is not None:
+        if add_sync_categories(have, SYNC_EXTRA[impl]):
+            req("PUT", f"{PROWLARR}/api/v1/applications/{have['id']}?forceSave=true", PKEY, have)
+            change(f"prowlarr: {impl} application now syncs categories {SYNC_EXTRA[impl]}")
+        else:
+            log("OK", f"prowlarr: {impl} application present")
         continue
     body = from_schema(
         req("GET", f"{PROWLARR}/api/v1/applications/schema", PKEY),
@@ -537,6 +560,7 @@ for impl, app in (("Radarr", ARRS["radarr"]), ("Sonarr", ARRS["sonarr"])):
         {"prowlarrUrl": PROWLARR, "baseUrl": app["base"], "apiKey": app["key"]},
         {"name": impl, "syncLevel": "fullSync", "tags": []},
     )
+    add_sync_categories(body, SYNC_EXTRA[impl])
     req("POST", f"{PROWLARR}/api/v1/applications?forceSave=true", PKEY, body)
     change(f"prowlarr: added {impl} application (fullSync — indexers pushed to {app['base']})")
 
