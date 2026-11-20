@@ -29,15 +29,6 @@ boxes:
   # name home, url http://gluetun:8080, user_env QBIT_WEBUI_USER,
   # password_env QBIT_WEBUI_PASSWORD, save_path /data/downloads/ratio,
   # tunnel true, and lift the seeding stop.
-  # seedit4.me (swizzin), behind basic auth.
-  - name: seedit4me
-    url: https://197.nl36.seedit4.me/qbittorrent
-    user_env: SEEDIT4ME_USERNAME
-    password_env: SEEDIT4ME_PASSWORD
-    basic_auth: true
-    manage_prefs: true
-    private_only: true
-    tl_registered_ip: 193.163.71.39
   # Pulsed Media (PMSS): qBittorrent under the login's own path; its shared
   # host's disk makes the API slow at times.
   - name: pulsed
