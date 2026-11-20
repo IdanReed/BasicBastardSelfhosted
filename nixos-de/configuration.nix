@@ -246,6 +246,22 @@
   ];
 
   security.polkit.enable = true;
+  security.sudo.extraRules = [
+    {
+      users = [ "idan" ];
+      commands = [
+        {
+          command = "/run/current-system/sw/bin/cat /var/lib/sops-nix/sops_age_key.txt";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "/run/current-system/sw/bin/test -e /var/lib/sops-nix/sops_age_key.txt";
+          options = [ "NOPASSWD" ];
+        }
+      ];
+    }
+  ];
+
   nixpkgs.config.allowUnfree = true;
 
   # CachyOS tuning
