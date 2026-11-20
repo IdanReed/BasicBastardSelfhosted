@@ -77,11 +77,21 @@ let
       echo "workvpn: $vpn_user @ $gateway -> $rdp_host:3389 published on 127.0.0.1:${toString lport}"
       echo "workvpn: SOCKS5 on 127.0.0.1:${toString socksPort}. Ctrl-C disconnects."
 
-      # STEP 1 — SAML/SSO in a Qt WebEngine window. The gateway sends no
+      # STEP 1 — SAML/SSO in a browser window. The gateway sends no
       # <sso-v2-browser-mode>, so plain `openconnect` dies with "No SSO handler"
       # whatever flags it gets; --auth-only prints HOST/COOKIE/FINGERPRINT and
       # exits without touching openconnect, sudo, or the routing table.
       #
+      # Chromium, because the tenant wants a phone passkey: only Chromium
+      # offers WebAuthn's hybrid transport ("use a phone": QR code, then
+      # Bluetooth) on Linux. The Qt window reaches USB security keys only.
+      #   WORK_VPN_BROWSER=qt work     # the Qt window
+      browser="''${WORK_VPN_BROWSER:-chrome}"
+      if [[ "$browser" != chrome && "$browser" != qt ]]; then
+        echo "workvpn: WORK_VPN_BROWSER must be chrome or qt (got '$browser')" >&2
+        exit 1
+      fi
+
       # NO --user, ON PURPOSE: credentials make openconnect-saml inject an
       # autofill userscript that WIPES the MFA code as you type it into Entra's
       # multi-step form. A throwaway config per run is what makes that stick —
@@ -100,7 +110,7 @@ let
       eval "$(OPENCONNECT_SAML_CONFIG="$saml_cfg/config.toml" openconnect-saml \
         --server "$gateway" \
         --authgroup "$authgroup" \
-        --browser qt \
+        --browser "$browser" \
         --auth-only)"
 
       if [[ -z "$COOKIE" || -z "$HOST" ]]; then

@@ -8,13 +8,18 @@
 # sudo and running openconnect itself — the default would create a tun device
 # and destroy the ocproxy design in modules/home/work-vpn.nix.
 #
-# Only the `gui` extra: `chrome` pulls its own Chromium (broken under Nix), and
+# The `chrome` and `gui` extras. `chrome` is the one work-vpn uses: the tenant
+# demands a phone passkey, which is WebAuthn's hybrid transport (QR code +
+# Bluetooth), and only Chromium offers it on Linux — QtWebEngine reaches USB
+# keys alone. Its Chromium is nixpkgs' patched Playwright build, never
+# `playwright install`. `gui` (Qt) stays as the WORK_VPN_BROWSER=qt fallback.
 # headless cannot survive an interactive MFA prompt.
 {
   lib,
   python3Packages,
   fetchFromGitHub,
   openconnect,
+  playwright-driver,
   qt6,
   libfido2,
 }:
@@ -31,6 +36,19 @@ python3Packages.buildPythonApplication rec {
     hash = "sha256-4efr1EyewHzaaCZ2bRg22W1lqq/PlaccbQWG7ZA9bTM=";
   };
 
+  # The chrome backend steps through the login, and on any step that does not
+  # navigate it clicks helper links — "Sign in another way" among them, which
+  # abandons a passkey ceremony in progress, and the OTP-code choice. Entra's
+  # login is a single-page app, so almost no step navigates. With nothing left
+  # to click, a step costs ~6 s; 50 of them match the 300 s `work` waits for
+  # the tunnel, where upstream's 30 give up after ~3 minutes.
+  postPatch = ''
+    substituteInPlace openconnect_saml/browser/chrome.py \
+      --replace-fail '    "div[data-value=PhoneAppOTP]",' "" \
+      --replace-fail '    "a[id=signInAnotherWay]",' "" \
+      --replace-fail 'max_steps = 30' 'max_steps = 50'
+  '';
+
   build-system = [ python3Packages.hatchling ];
 
   dependencies = with python3Packages; [
@@ -45,6 +63,8 @@ python3Packages.buildPythonApplication rec {
     requests
     structlog
     toml
+    # `chrome` extra — Playwright driving Chromium.
+    playwright
     # `gui` extra — the Qt6 WebEngine browser that renders the IdP login page.
     pyqt6
     pyqt6-webengine
@@ -74,6 +94,12 @@ python3Packages.buildPythonApplication rec {
     # WebAuthn/FIDO2 prompts fail SILENTLY (the tool warns about it at
     # startup). Harmless if no key is ever used.
     "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libfido2 ]}"
+    # Python Playwright looks for browsers in ~/.cache/ms-playwright unless
+    # told otherwise; this is the store build matching its driver's revision.
+    "--set-default PLAYWRIGHT_BROWSERS_PATH ${playwright-driver.browsers-chromium}"
+    # Its host check expects a glibc distro's library layout and refuses the
+    # (already patchelf'd) store Chromium.
+    "--set-default PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS true"
   ];
 
   # Upstream ships no test suite in the sdist, and importing the top-level

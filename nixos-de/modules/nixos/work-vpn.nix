@@ -1,6 +1,6 @@
-# Work VPN + RDP — the OS half, which is nothing but sops secrets. The tunnel
-# needs no system wiring at all (see modules/home/work-vpn.nix); these five
-# parameters are secrets by exposure, not capability — collectively a map of an
+# Work VPN + RDP — the OS half: sops secrets and Bluetooth. The tunnel needs no
+# system wiring at all (see modules/home/work-vpn.nix); these six parameters
+# are secrets by exposure, not capability — collectively a map of an
 # employer's network, and this repo is public.
 #
 # The password is deliberately NOT here: the gateway demands a second factor
@@ -27,4 +27,10 @@ in
     owner = "idan";
     mode = "0400";
   });
+
+  # The SSO step signs in with a passkey on the phone: WebAuthn's hybrid
+  # transport, where Chromium shows a QR code and then needs the phone's BLE
+  # advert as the proximity check. With no Bluetooth there is no QR code at
+  # all, and the passkey page waits with nothing to click.
+  hardware.bluetooth.enable = true;
 }
