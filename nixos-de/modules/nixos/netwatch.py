@@ -4,13 +4,11 @@
                      paths, DNS per resolver, every *.svc host through Caddy
   netwatch passive   the sniffer (netwatch-passive): every real DNS query and
                      every new tailnet TCP connection, timed
-  netwatch notify    the user unit: raised flags -> desktop notifications
   netwatch report    summarise the journal: `netwatch report --since -6h`
 
 Every record is one JSON line in the journal, tagged netwatch-probe or
 netwatch-passive. A problem is a `flag` record, logged `raised` once at
-priority warning and `cleared` once at notice; `notify` turns raised flags
-into notifications.
+priority warning and `cleared` once at notice.
 """
 
 import argparse
@@ -744,34 +742,6 @@ def passive(cfg, replay=None):
                 sys.exit(1)
 
 
-# --- notify ----------------------------------------------------------------
-
-def notify(cfg):
-    cmd = [cfg["tools"]["journalctl"], "-f", "-n", "0", "-o", "json", "-p", "warning",
-           "-t", "netwatch-probe", "-t", "netwatch-passive"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-    lines = queue.Queue()
-    threading.Thread(target=lambda: [lines.put(ln) for ln in p.stdout], daemon=True).start()
-    last, batch, due = {}, [], None
-    while p.poll() is None:
-        try:
-            m = json.loads(json.loads(lines.get(timeout=1))["MESSAGE"])
-            if (m.get("kind") == "flag" and m.get("event") == "raised"
-                    and time.time() - last.get(m["key"], 0) > cfg["thresholds"]["notify_repeat_s"]):
-                last[m["key"]] = time.time()
-                batch.append(m)
-                due = due or time.time() + 3
-        except (queue.Empty, ValueError, KeyError, TypeError):
-            pass
-        if batch and time.time() >= due:
-            title = batch[0]["key"] if len(batch) == 1 else f"{len(batch)} network issues"
-            body = "\n".join(m["msg"] for m in batch) + "\n\nnetwatch report --since -1h"
-            run([cfg["tools"]["notify_send"], "-a", "netwatch", "-u", "critical",
-                 "-i", "network-error", f"netwatch: {title}", body])
-            batch, due = [], None
-    sys.exit(1)
-
-
 # --- report ----------------------------------------------------------------
 
 def report(cfg, since):
@@ -905,7 +875,6 @@ def main():
     sub.add_parser("probe")
     pp = sub.add_parser("passive")
     pp.add_argument("--replay", help="read packets from a pcap file instead of capturing")
-    sub.add_parser("notify")
     rp = sub.add_parser("report")
     rp.add_argument("--since", default="-24h", help="journalctl --since (default -24h)")
     args = ap.parse_args()
@@ -913,7 +882,6 @@ def main():
         cfg = json.load(f)
     {"probe": lambda: probe(cfg),
      "passive": lambda: passive(cfg, args.replay),
-     "notify": lambda: notify(cfg),
      "report": lambda: report(cfg, args.since)}[args.cmd]()
 
 

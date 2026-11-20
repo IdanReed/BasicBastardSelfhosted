@@ -123,13 +123,13 @@ and `sopsgen` are zsh functions in `home.nix`.
 ## Network monitoring (netwatch)
 
 `modules/nixos/netwatch.nix` measures every path from this desktop to the
-fleet and flags what is off with a desktop notification.
+fleet and flags what is off in the journal. It is silent: nothing pops up,
+so read the flags with `netwatch report`.
 
 | Unit | What it records |
 |---|---|
 | `netwatch-probe` (timer, 2 min) | tailscale path and ping to services-vm and the VPS; DNS loss and latency through MagicDNS, AdGuard and 1.1.1.1, with a 100 qps burst every 10 min for rate limiting; every `*.svc` host from the Caddyfile, timed as connect, TLS and server time; Authentik's health check |
 | `netwatch-passive` | this desktop's real DNS lookups (client to MagicDNS, and MagicDNS to AdGuard) and new tailnet TCP handshakes, with every slow or lost lookup by name and every connection to the VPS |
-| `netwatch-notify` (user) | a raised flag becomes a notification, once per flag per 30 min |
 
 A `*.svc` request is one LAN hop to services-vm. The hosts the Caddyfile puts
 behind `import protected` add one round trip to Authentik's outpost on the

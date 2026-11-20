@@ -1,5 +1,6 @@
 # netwatch: the desktop's own measurements of every network path to the
-# fleet, so "it feels slow" has a cause in the journal. Three units:
+# fleet, so "it feels slow" has a cause in the journal. Silent: everything
+# goes to the journal, nothing pops up. Two units:
 #
 #   netwatch-probe    (timer, 2 min) tailscale path + ping to services-vm and
 #                     the VPS; DNS through MagicDNS, AdGuard and 1.1.1.1; every
@@ -7,7 +8,6 @@
 #                     server time; Authentik's health check
 #   netwatch-passive  (always on) sniffs this desktop's own DNS and tailnet TCP
 #                     handshakes: every real lookup and connection, timed
-#   netwatch-notify   (user, graphical session) a raised flag -> notification
 #
 # The VPS round trip is the thing to watch. A *.svc request should be one LAN
 # hop to services-vm; the hosts the Caddyfile puts behind `import protected`
@@ -68,7 +68,6 @@ let
       aggregate_over = 5; # hosts with one problem -> one flag
       passive_window_s = 600;
       passive_raise_count = 3;
-      notify_repeat_s = 1800;
     };
     tools = {
       curl = lib.getExe pkgs.curl;
@@ -76,7 +75,6 @@ let
       tcpdump = lib.getExe pkgs.tcpdump;
       ip = "${pkgs.iproute2}/bin/ip";
       journalctl = "${config.systemd.package}/bin/journalctl";
-      notify_send = "${pkgs.libnotify}/bin/notify-send";
     };
   };
 
@@ -158,18 +156,6 @@ in
       Restart = "always";
       RestartSec = "10s";
       SyslogIdentifier = "netwatch-passive";
-    };
-  };
-
-  systemd.user.services.netwatch-notify = {
-    description = "netwatch: notify on raised network flags";
-    wantedBy = [ "graphical-session.target" ];
-    partOf = [ "graphical-session.target" ];
-    after = [ "graphical-session.target" ];
-    serviceConfig = {
-      ExecStart = "${netwatch}/bin/netwatch notify";
-      Restart = "always";
-      RestartSec = "10s";
     };
   };
 }
