@@ -6,9 +6,17 @@ in
 {
   virtualisation.docker = {
     enable = true;
+    # Compose-managed objects are kept: `system prune` removes every exited
+    # container, and the stacks' one-shot inits are exited by design. Without
+    # them a push that changes only an init script asks Komodo to restart a
+    # container that no longer exists, and the change never runs.
     autoPrune = {
       enable = true;
       dates = "weekly";
+      flags = [
+        "--filter"
+        "label!=com.docker.compose.project"
+      ];
     };
 
     # Log driver
