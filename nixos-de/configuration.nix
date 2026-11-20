@@ -38,7 +38,17 @@
       systemd-boot.enable = true;
       efi.canTouchEfiVariables = true;
     };
-    kernelPackages = pkgs.linuxPackages_latest;
+    # From `nixpkgs-fresh`, not `pkgs`: the pinned 7.0.8 rejects the MT7922's
+    # FUNC_CTRL ack ("hci0: Failed to send wmt func ctrl (-22)"), so Bluetooth
+    # never registers; 7.3 accepts it. The whole package set comes along so the
+    # NVIDIA module and v4l2loopback match the kernel, hence an import with
+    # allowUnfree rather than legacyPackages. Back to
+    # `pkgs.linuxPackages_latest` once `nfu` moves the main lock past 2026-10.
+    kernelPackages =
+      (import inputs.nixpkgs-fresh {
+        inherit (pkgs.stdenv.hostPlatform) system;
+        config.allowUnfree = true;
+      }).linuxPackages_latest;
 
     # CachyOS tuning
     kernelParams = [
@@ -175,8 +185,14 @@
     description = "Enable IEC958 playback on display-audio codecs (ACP is off)";
     # After=sleep.target is what makes the sleep.target wantedBy a RESUME hook;
     # without it the unit is unordered against suspend and can run before it.
-    after = [ "sound.target" "sleep.target" ];
-    wantedBy = [ "multi-user.target" "sleep.target" ];
+    after = [
+      "sound.target"
+      "sleep.target"
+    ];
+    wantedBy = [
+      "multi-user.target"
+      "sleep.target"
+    ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = false;

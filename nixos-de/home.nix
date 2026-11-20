@@ -256,6 +256,7 @@
     spotify
     mpris-timer
     anki
+    rimsort # RimWorld mod manager: load order, dependencies, Workshop mods
   ];
 
   # nixpkgs' mpris-timer desktop entry Execs "play-timer", which it does not ship
