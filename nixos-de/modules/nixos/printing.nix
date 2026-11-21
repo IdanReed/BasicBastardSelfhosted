@@ -1,18 +1,20 @@
 { ... }:
 
-# Driverless printing: no printer is named here. cups-browsed adds a queue for
-# every AirPrint / IPP Everywhere printer avahi finds on the LAN and removes it
-# when the printer leaves, and CUPS prints to it with the printer's own raster
-# formats, so no driver and no PPD. Nothing contacts a printer at switch time.
+# Driverless printing: no printer is named here. CUPS finds every AirPrint /
+# IPP Everywhere printer avahi sees on the LAN, print dialogs list them, and
+# the first job to one makes a temporary queue whose PPD CUPS builds from the
+# printer's own IPP attributes, converting each job to a raster format the
+# printer takes (PWG raster or URF). No driver, nothing contacted at switch
+# time.
 #
-# BrowseRemoteProtocols dnssd: discovery by mDNS only. The legacy CUPS browse
-# protocol (UDP 631) is the path the 2024 cups-browsed remote-execution chain
-# came in through, and nothing on this LAN needs it.
+# cups-browsed stays OFF. Its queues are implicitclass clusters whose PPD hands
+# the backend raw PDF, and the backend passed it on unconverted: the Brother
+# HL-L2350DW, which takes no PDF, cancelled every job with
+# document-format-error. It would also open the legacy CUPS browse protocol.
 {
   services.printing = {
     enable = true;
-    browsed.enable = true;
-    browsedConf = "BrowseRemoteProtocols dnssd";
+    browsed.enable = false;
   };
 
   services.avahi = {
