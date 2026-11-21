@@ -308,11 +308,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1795289100,
-        "narHash": "sha256-6VekqSZY/CXfzROIST3tSXsD3QcaT4VlKIKmw2UVOWI=",
+        "lastModified": 1795295256,
+        "narHash": "sha256-dSh8rpsmDcRuNp3C6CM9gCOUHGvRrmp8G1m8eJ9914M=",
         "owner": "IdanReed",
         "repo": "hourglass-nixos",
-        "rev": "88fbce33656e6db2609ecf510590e6057caf9f52",
+        "rev": "bb572125c49e338160effed2c3e1641db4257e4d",
         "type": "github"
       },
       "original": {
