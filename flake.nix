@@ -77,6 +77,11 @@
     # against upstream's own nixpkgs + bun2nix pair.
     handy.url = "github:cjpais/Handy";
 
+    # Countdown timer: the Windows Hourglass app ported to Rust/egui. Does NOT
+    # follow our nixpkgs: egui needs rustc 1.95, newer than the desktop pin.
+    # Follow `nixpkgs-unstable` once `nfu` brings rustc >= 1.95.
+    hourglass.url = "github:IdanReed/hourglass-nixos";
+
     disko-unstable = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
@@ -113,6 +118,7 @@
           noctalia-greeter
           zen-browser
           handy
+          hourglass
           nixpkgs-fresh
           ;
         nixpkgs = nixpkgs-unstable;
@@ -196,6 +202,7 @@
           desktopInputs.noctalia.homeModules.default
           desktopInputs.zen-browser.homeModules.default
           desktopInputs.handy.homeManagerModules.default
+          desktopInputs.hourglass.homeManagerModules.default
           ./nixos-de/modules/home/niri.nix
           ./nixos-de/modules/home/stylix.nix
           ./nixos-de/modules/home/nixvim.nix
@@ -212,6 +219,7 @@
           ./nixos-de/modules/home/ssh-identities.nix
           ./nixos-de/modules/home/work-vpn.nix
           ./nixos-de/modules/home/herdr.nix
+          ./nixos-de/modules/home/hourglass.nix
           ./nixos-de/modules/home/claude-browser-login.nix
         ];
       };

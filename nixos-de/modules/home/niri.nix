@@ -68,6 +68,12 @@
           matches = [{ app-id = "^nm-connection-editor$"; }];
           open-floating = true;
         }
+        # Wayland clients cannot keep themselves on top; a floating window
+        # stays above the tiled columns.
+        {
+          matches = [{ app-id = "^hourglass$"; }];
+          open-floating = true;
+        }
         {
           matches = [{ app-id = "^zen"; }];
           default-column-width = { proportion = 2.0 / 3.0; };
