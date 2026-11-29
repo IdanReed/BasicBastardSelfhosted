@@ -78,9 +78,11 @@ on the reason.
   predate the marker and be skipped. An infected partial is quarantined
   mid-download — that fails safe.
 - **D-32 — Paperless admin is a manual `/admin` grant.** The superuser-group
-  variable exists only from 3.1.0; the pin is 2.20, where it is silently
-  ignored. Set it with the next major bump wanted for its own sake, not to
-  delete this step.
+  variable (`PAPERLESS_SOCIAL_ACCOUNT_SYNC_SUPERUSER_GROUP`, 3.1+) is
+  available on the 3.5.1 pin but not wired: it re-derives superuser from the
+  OIDC groups claim on every login and revokes it when the group is absent,
+  so it goes in only after checking that claim against the Paperless
+  provider.
 - **D-35 — Jellyfin logs in over LDAP, not OIDC.** TV and mobile clients
   cannot follow an OIDC redirect, so users sign in with their Authentik
   username and password through `jellyfin-plugin-ldapauth`, which binds to
@@ -92,6 +94,21 @@ on the reason.
   pinned server would go OpenID-only at boot, before a password exists). It
   seats `idan` as ADMIN first, so no other first OIDC login can claim the
   server.
+- **D-63 — Paperless AI runs on the desktop GPU, and waits for it.** Paperless
+  3.x's own AI (the "Apply AI suggestions" workflow action, seeded by
+  `paperless-init`) names and tags every new document through `gemma4:12b` on
+  the desktop's Ollama, over the tailnet. Upstream drops the job when the
+  connection is refused and after three timeouts, so a document scanned
+  while the desktop sleeps would never be tagged; `stacks/paperless/ai-defer.sh`
+  patches the source at container start so an unreachable backend re-queues
+  the job every 5 minutes for up to 30 days. It also makes Paperless's
+  `think=False` reach Ollama, which llama-index drops — without it gemma4
+  reasons first, about 4x the tokens. The patch is pinned to the image
+  version: bump Paperless only with `./tests/run.sh paperless` green, and
+  drop the patch once upstream defers on its own. Rejected: CPU inference on
+  the services VM (minutes per document on a shared box) and a hosted API
+  (every document's text leaves the fleet). Embeddings stay off: they add
+  desktop-dependent indexing paths, and the library starts empty.
 
 ### Hosts
 

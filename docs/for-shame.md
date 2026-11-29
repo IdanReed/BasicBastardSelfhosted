@@ -25,7 +25,7 @@ the volume is lost) or must be redone on every recreate.
 | Ghostfolio | log in once, as `idan`, right after the first deploy | the first account becomes ADMIN; OIDC users are keyed by `sub` alone, so nothing can pre-seed one | Ghostfolio DB |
 | Penpot | at the first SSO login, confirm the name on the one page it shows | an SSO login with no profile behind it lands there, and the click creates the profile; the only other path, `manage.py create-profile`, talks to the backend's localhost-only REPL, which no init container can reach | Penpot DB |
 | Vaultwarden | set a master password in the web vault after the first SSO login | vaults are client-side E2EE; no server-side seed can create a vault key | `db.sqlite3` |
-| Paperless-ngx | grant staff/admin to the SSO user in `/admin` | the superuser-group variable first exists in 3.1; the stack pins 2.20 | Paperless DB |
+| Paperless-ngx | grant staff/admin to the SSO user in `/admin` | the superuser-group variable re-derives superuser from the groups claim on every login and is not wired yet (D-32) | Paperless DB |
 | Dawarich | make your Authentik email equal `DAWARICH_ADMIN_EMAIL` **before** the first SSO login; confirm the password once to link | auto-register matches by email; a mismatch mints a second account | ordering, once |
 | reMarkable 2 | the one USB session: `remarkable2/probe.sh`, the kernel trial, `install.sh`, `bootstrap.sh`, then the pairing code from rmfakecloud's web UI ([remarkable.md](remarkable.md)) | the tablet's stock OS has no provisioning channel, and rmfakecloud mints its pairing codes one at a time in its UI | the tablet's `/home`; a firmware update wipes the rest |
 | Syncthing | share `remarkable-handwritten` with each peer, Receive Only there | peers are added by device ID from both sides, the control that makes the bare 22000 publish safe | Syncthing config |
@@ -40,6 +40,7 @@ the volume is lost) or must be redone on every recreate.
 | SilverBullet | create the private mirror repo and a `write:repository` PAT for `GIT_SYNC_REMOTE` | deliberate: a container that mints its own write credential could be made to | sops value |
 | Wealthfolio | OIDC is staged but off; turning it on is a compose edit | discovery runs once at boot and a failure aborts it, so every restart would depend on the VPS | compose value |
 | Frigate | per camera: the admin password and HTTP on in the Reolink app; a DHCP reservation on OPNsense | the settings live in the camera's firmware, which ships with HTTP off | on the camera |
+| Brother ADS-1700W | on its web UI: create a client key pair and put its public half in `ssh-pubkeys.nix` as `scanner`; import the drop's host key; one Scan to SFTP profile ([bring-up.md](bring-up.md) §17); a DHCP reservation on OPNsense for `10.0.0.53` | the settings live in the scanner's firmware, and its key pair is generated there and never leaves it | on the scanner |
 
 ## Detail
 

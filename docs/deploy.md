@@ -312,6 +312,13 @@ Special cases:
 4. Commit and push — `apply` redeploys the stack. Komodo and Forgejo go live
    with `nrs-vm`, Authentik with `nrs-vps`.
 
+**Paperless** carries a source patch (`stacks/paperless/ai-defer.sh`, D-63)
+pinned to its exact tag, so its suite is not optional:
+`./tests/run.sh paperless` proves the hunks still apply and a job still
+defers. A hunk that no longer matches keeps the container unhealthy and its
+log names the hunk — rebase it on the new source, or drop the patch if
+upstream now defers on its own.
+
 **Renovate** runs as a host timer on the VM (`nixos/modules/renovate.nix`) and
 opens PRs for image tags and the flake lock; `renovate-pins.yml` re-pins the
 digests on the PR branch. PRs are merged by hand, never automatically.
@@ -503,6 +510,15 @@ and every node loses access. Rename one (`headscale users rename -i <id>
 fresh Authentik database in front of a kept headscale database does this too
 — every `sub` changes
 ([bring-up.md §0.1](bring-up.md#01-what-a-reset-destroys)).
+
+**A scan was not named or tagged.** The AI waits for the desktop: `docker
+logs paperless 2>&1 | grep 'AI backend unreachable'` shows the job retrying
+every 5 minutes, and it lands within one interval of the desktop's Ollama
+answering. A job that gave up (30 days unreachable, or a model error —
+`giving up` or `apply_ai_suggestions ... raised` in that log) is run again
+from the UI: select the documents → Actions → Run workflow → "AI: name and
+tag". A scan that never reached Paperless: `journalctl -u scan-sftp` on the
+VM, and the scanner's own error code ([bring-up.md](bring-up.md) §17).
 
 **GPU work** (Jellyfin QSV, Frigate OpenVINO, Immich ML) runs on CPU until the
 Arc A380 passthrough lands; that is expected, not a fault.

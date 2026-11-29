@@ -3,8 +3,17 @@
 
 services:
   paperless:
-    image: ghcr.io/paperless-ngx/paperless-ngx:2.20
+    # Exact patch version, not the minor line: ai-defer.sh rewrites three of its
+    # source files, so a bump is a deliberate commit that `./tests/run.sh
+    # paperless` proves the hunks still apply to.
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1
     container_name: paperless
+    # ai-defer.sh patches the source, then the image's own /init takes over as
+    # PID 1. Not the image's /custom-cont-init.d hook: that skips any script
+    # not owned by root, and a bind-mounted file keeps the checkout's owner.
+    # `;`, not `&&`: a patch that no longer applies must not take Paperless
+    # down — the healthcheck below is what reports it.
+    entrypoint: ['/bin/bash', '-c', 'bash /usr/src/ai-defer.sh; exec /init']
     depends_on:
       - redis
       - db
@@ -15,8 +24,18 @@ services:
     volumes:
       - /mnt/fast/paperless/data:/usr/src/paperless/data
       - /mnt/fast/paperless/media:/usr/src/paperless/media
+      # consume/scanner/ is the scanner's SFTP drop (nixos/modules/scan-sftp.nix).
       - /mnt/fast/paperless/consume:/usr/src/paperless/consume
       - /mnt/fast/paperless/export:/usr/src/paperless/export
+      - ./ai-defer.sh:/usr/src/ai-defer.sh:ro
+    # The image's own check plus the ai-defer marker, so a patch that no longer
+    # applies is visible (unhealthy -> unhealthy-containers alert).
+    healthcheck:
+      test: ['CMD-SHELL', 'grep -q "BBS ai-defer" /usr/src/paperless/src/documents/tasks.py && curl -fsS -L --max-time 5 http://localhost:8000 -o /dev/null']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     environment:
       - PAPERLESS_REDIS=redis://redis:6379
       - PAPERLESS_DBENGINE=postgresql
@@ -29,10 +48,41 @@ services:
       - PAPERLESS_TIKA_ENDPOINT=http://tika:9998
       - PAPERLESS_TIME_ZONE=America/Chicago
       - PAPERLESS_OCR_LANGUAGE=eng
+      # The scanner writes into consume/scanner/, a subdirectory.
+      - PAPERLESS_CONSUMER_RECURSIVE=true
+      # Two workers, so an AI job (or a deferred one probing a sleeping
+      # desktop) never stalls consumption; the default is one. Four OCR threads
+      # each instead of 32 / workers.
+      - PAPERLESS_TASK_WORKERS=2
+      - PAPERLESS_THREADS_PER_WORKER=4
+      # AI: Ollama on the desktop RTX 4090, over the tailnet (nixos-de
+      # modules/nixos/ollama.nix). The address is the desktop's tailnet IP, not
+      # its MagicDNS name: a failed lookup is a ValueError, which Paperless
+      # treats as bad config and drops the document instead of deferring it.
+      # The "AI: name and tag" workflow (paperless-init.sh) runs it on every
+      # new document; ai-defer.sh makes a job wait while the desktop is off.
+      - PAPERLESS_AI_ENABLED=true
+      - PAPERLESS_AI_LLM_BACKEND=ollama
+      - PAPERLESS_AI_LLM_ENDPOINT=http://100.64.0.3:11434
+      - PAPERLESS_AI_LLM_MODEL=gemma4:12b
+      # The first call after the desktop wakes loads ~8 GB into VRAM.
+      - PAPERLESS_AI_LLM_REQUEST_TIMEOUT=300
+      - PAPERLESS_AI_DEFER_INTERVAL=300
+      - PAPERLESS_AI_DEFER_MAX_HOURS=720
+      # Every request reaches Paperless through Caddy (the port is loopback-
+      # only), and Caddy discards a client's own X-Forwarded-For, so the header
+      # holds exactly one hop. Without this, allauth rate-limits every login as
+      # one client — the docker gateway.
+      - PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT=1
       # Feeds CSRF_TRUSTED_ORIGINS / ALLOWED_HOSTS / CORS. Without it Django 403s
       # every POST through the https vhost, login included — and the suite cannot
       # see it, because it probes loopback where the Origin matches.
       - PAPERLESS_URL=https://paperless.svc.idanreed.com
+      # 3.x builds ALLOWED_HOSTS from PAPERLESS_URL plus `localhost` alone, and
+      # 400s any other Host. Caddy passes the vhost name; these are the
+      # in-fleet callers that come direct: Gatus on 127.0.0.1:10100 and
+      # paperless-init on the compose network.
+      - PAPERLESS_ALLOWED_HOSTS=127.0.0.1,paperless
       # OIDC
       # django-allauth, lazy discovery (first login), so no boot hazard; the
       # local PAPERLESS_ADMIN_USER superuser stays as break-glass. provider_id
@@ -40,7 +90,10 @@ services:
       # PAPERLESS_DISABLE_REGULAR_LOGIN or _REDIRECT_LOGIN_TO_SSO until a first
       # SSO login is verified.
       - PAPERLESS_APPS=allauth.socialaccount.providers.openid_connect
-      - 'PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"APPS":[{"provider_id":"authentik","name":"Authentik","client_id":"paperless","secret":"${PAPERLESS_OIDC_CLIENT_SECRET}","settings":{"server_url":"https://auth.idanreed.com/application/o/paperless/.well-known/openid-configuration"}}]}}'
+      # token_auth_method pinned: 3.x's allauth may otherwise pick a method the
+      # provider rejects, failing the callback with invalid_client. Authentik
+      # accepts client_secret_basic.
+      - 'PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"APPS":[{"provider_id":"authentik","name":"Authentik","client_id":"paperless","secret":"${PAPERLESS_OIDC_CLIENT_SECRET}","settings":{"server_url":"https://auth.idanreed.com/application/o/paperless/.well-known/openid-configuration","token_auth_method":"client_secret_basic"}}]}}'
       # SSO users are auto-provisioned and linked by email, landing as regular
       # (non-staff) users; local self-registration stays closed.
       - PAPERLESS_SOCIAL_AUTO_SIGNUP=true
@@ -85,6 +138,20 @@ services:
       - --chromium-disable-javascript=true
       - --chromium-allow-list=file:///tmp/.*
     restart: unless-stopped
+
+  # Seeds the "AI: name and tag" workflow over the API, once (see the script).
+  paperless-init:
+    image: python:3.13-alpine
+    container_name: paperless_init
+    entrypoint: ['/bin/sh', '/init/paperless-init.sh']
+    depends_on:
+      paperless:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - ./paperless-init.sh:/init/paperless-init.sh:ro
+    env_file: /run/stack-env/paperless.env
+    restart: "no"
 
 volumes:
   paperless_redisdata:

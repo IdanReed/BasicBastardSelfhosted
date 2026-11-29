@@ -19,4 +19,8 @@
   # secrets.sops.yaml.
   backup-vps = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAFLwk+iktnaV0kzfKk6zfiyFzh590t8haOBihzxhV91 backup-vps@idanreed"; # services VM -> VPS state pull
   backup-storagebox = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPZ1md5BL1k7ZmiV1anmrZZQFjqXXemyVUiP66tsTM+7 backup-storagebox@idanreed"; # backrest -> Hetzner Storage Box
+  # Device identities - the private half never leaves the device that made it.
+  # Brother ADS-1700W -> services VM scan drop (nixos/modules/scan-sftp.nix).
+  # Generated and exported on the scanner's web UI (docs/bring-up.md §17).
+  scanner = null;
 }

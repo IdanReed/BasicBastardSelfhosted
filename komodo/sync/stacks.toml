@@ -506,7 +506,10 @@ additional_env_files = [{ path = "/run/stack-env/paperless.env", track = false }
 config_files = [
   { path = "secrets.sops.json", requires = "Redeploy" },
   { path = "../../secrets/shared.sops.json", requires = "Redeploy" },
+  { path = "ai-defer.sh", services = ["paperless"], requires = "Restart" },
+  { path = "paperless-init.sh", services = ["paperless-init"], requires = "Restart" },
 ]
+post_deploy = { command = "docker compose -p paperless restart paperless" }
 
 [[stack]]
 name = "penpot"

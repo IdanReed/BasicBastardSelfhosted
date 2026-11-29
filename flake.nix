@@ -193,6 +193,7 @@
             ./nixos-de/modules/nixos/steam.nix
             ./nixos-de/modules/nixos/printing.nix
             ./nixos-de/modules/nixos/netwatch.nix
+            ./nixos-de/modules/nixos/ollama.nix
           ];
         };
       };

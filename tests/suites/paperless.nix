@@ -14,12 +14,23 @@
 #   - the consumption pipeline: an uploaded document travels HTTP -> redis
 #     queue -> celery worker -> postgres, and comes back out of the API
 #   - loopback-only publishing, verified from another host
+#   - the scan drop (nixos/modules/scan-sftp.nix): a `scanner` node uploads
+#     over SFTP with the firmware's legacy algorithms forced (ssh-rsa,
+#     diffie-hellman-group14-sha1) against the host key from the sops fixture,
+#     and the file is consumed; a wrong key, a symlink and any other host are
+#     refused
+#   - the AI path: ai-defer.sh patches the 3.x source (the healthcheck gate),
+#     paperless-init seeds the workflow, and a `desktop` node plays Ollama —
+#     refusing, then blackholing (both must DEFER the job, never fail it),
+#     then answering a canned classification that lands on the document
 #
 # Not covered here (and covered elsewhere or not at all): Caddy routing to
 # paperless.svc.idanreed.com (services-vm suite covers the routing table),
 # OCR of real scans (the fixture document is plain text; tika/gotenberg are
-# only proven reachable), and Komodo actually *managing* this stack — compose
-# is driven directly so a scheduler quirk cannot mask a compose-file bug.
+# only proven reachable), the real scanner firmware and the real model (the
+# canned reply only proves Paperless's side of the contract), and Komodo
+# actually *managing* this stack — compose is driven directly so a scheduler
+# quirk cannot mask a compose-file bug.
 #
 # hardware-configuration.nix is not imported: it mounts real partitions by
 # partlabel. Only the /srv + sops tmpfiles rules are reproduced from it; the
@@ -37,8 +48,55 @@
 }:
 
 let
+  # What the desktop's Ollama would answer: Paperless sends POST /api/chat with
+  # a JSON-schema `format` and think=false, and parses message.content as its
+  # DocumentClassifierSchema. Every request is appended to a log the test reads.
+  fakeOllama = pkgs.writeText "fake-ollama.py" ''
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    SUGGESTION = {
+        "title": "Scan drop AI fixture title",
+        "tags": ["scan-fixture-tag"],
+        "correspondents": ["Fixture Utility Co"],
+        "document_types": ["Bill"],
+        "dates": ["2026-10-14"],
+    }
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self.reply({"version": "0.0.0-fixture"})
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            req = json.loads(self.rfile.read(length) or b"{}")
+            with open("/tmp/fake-ollama.jsonl", "a") as log:
+                log.write(json.dumps({"path": self.path, "body": req}) + "\n")
+            self.reply({
+                "model": req.get("model"),
+                "created_at": "2026-01-01T00:00:00Z",
+                "message": {"role": "assistant",
+                            "content": json.dumps(SUGGESTION)},
+                "done": True,
+                "done_reason": "stop",
+            })
+
+
+    HTTPServer(("0.0.0.0", 11434), Handler).serve_forever()
+  '';
+
   stackImages = [
-    images."ghcr_io_paperless-ngx_paperless-ngx_2_20"
+    images."ghcr_io_paperless-ngx_paperless-ngx_3_5_1"
+    images."python_3_13-alpine" # paperless-init
     images."postgres_17_9-alpine"
     images."redis_7_4-alpine"
     images."apache_tika_3_3_0_0"
@@ -82,7 +140,7 @@ pkgs.testers.runNixOSTest {
 
   nodes = {
     services =
-      { config, pkgs, ... }:
+      { config, pkgs, nodes, ... }:
       {
         imports = [
           sopsModule
@@ -96,10 +154,13 @@ pkgs.testers.runNixOSTest {
           (profiles.sopsFixture ../fixtures/services-vm.sops.yaml)
           # Paperless + postgres + tika + gotenberg need real headroom:
           # migrations, OCR toolchain startup and the JVM in tika all fight
-          # for memory, and five images plus a docker volume live on disk.
+          # for memory, and the images plus a docker volume live on disk —
+          # twice over, since docker's containerd store keeps each image's
+          # blobs beside its unpacked layers. The 3.x image alone is a 2.5 GB
+          # tarball (it carries the AI stack), which 16 GB no longer fits.
           (profiles.sized {
             memoryMB = 7168;
-            diskMB = 16384;
+            diskMB = 32768;
           })
           (profiles.loadImages {
             inherit pkgs;
@@ -172,6 +233,34 @@ pkgs.testers.runNixOSTest {
         };
 
         environment.systemPackages = with pkgs; [ docker-compose ];
+
+        # The scan drop, pointed at this network: the real defaults are the
+        # VM's and the scanner's LAN addresses, and the real key is the one
+        # the scanner exports.
+        bbs.scanSftp = {
+          listenAddress = config.networking.primaryIPAddress;
+          allowFrom = nodes.scanner.networking.primaryIPAddress;
+          authorizedKey = lib.removeSuffix "\n" (builtins.readFile ../keys/test-scanner-key.pub);
+        };
+      };
+
+    # Plays the ADS-1700W: an SFTP client and nothing else.
+    scanner =
+      { pkgs, ... }:
+      {
+        environment.systemPackages = [ pkgs.openssh ];
+      };
+
+    # Plays the desktop: Ollama's port, with nothing behind it until the test
+    # "wakes" it by starting fake-ollama.
+    desktop =
+      { pkgs, ... }:
+      {
+        networking.firewall.allowedTCPPorts = [ 11434 ];
+        systemd.services.fake-ollama = {
+          description = "Canned Ollama /api/chat (test only)";
+          serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${fakeOllama}";
+        };
       };
 
     # Another host on the LAN, for the negative binding assertion. The
@@ -181,7 +270,9 @@ pkgs.testers.runNixOSTest {
     outsider = { };
   };
 
-  testScript = ''
+  testScript =
+    { nodes, ... }:
+    ''
     start_all()
 
     def paperless_diag(machine):
@@ -194,6 +285,9 @@ pkgs.testers.runNixOSTest {
             ("paperless logs", "docker logs paperless 2>&1 | tail -100"),
             ("db logs", "docker logs paperless_db 2>&1 | tail -20"),
             ("redis logs", "docker logs paperless_redis 2>&1 | tail -20"),
+            ("init logs", "docker logs paperless_init 2>&1 | tail -20"),
+            ("scan-sftp", "journalctl -u scan-sftp --no-pager | tail -30"),
+            ("AI lines", "docker logs paperless 2>&1 | grep -iE 'ai-defer|AI backend|apply_ai' | tail -30"),
             ("disk/mem", "df -h /var/lib/docker /mnt/fast; free -m"),
         ]:
             print(f"=== {label} ===")
@@ -228,12 +322,30 @@ pkgs.testers.runNixOSTest {
     # directly tests the compose file, the decrypted env and the volumes,
     # without depending on Komodo's scheduler.
     with subtest("docker compose brings up all five containers"):
+        # The LLM is this suite's `desktop` node, not the real desktop's
+        # tailnet address, and a deferred job retries every 15s, not 300s.
+        services_vm.succeed(
+            "sed -i "
+            "-e 's|http://100.64.0.3:11434|http://${nodes.desktop.networking.primaryIPAddress}:11434|' "
+            "-e 's|PAPERLESS_AI_DEFER_INTERVAL=300|PAPERLESS_AI_DEFER_INTERVAL=15|' "
+            "/srv/stacks/paperless/compose.yaml"
+        )
+        services_vm.succeed(
+            "grep -q 'PAPERLESS_AI_LLM_ENDPOINT=http://${nodes.desktop.networking.primaryIPAddress}:11434' "
+            "/srv/stacks/paperless/compose.yaml"
+        )
+        services_vm.succeed(
+            "grep -q 'PAPERLESS_AI_DEFER_INTERVAL=15' /srv/stacks/paperless/compose.yaml"
+        )
         try:
-            # --wait blocks on the paperless image's builtin healthcheck, so
-            # this single command already covers "migrations completed".
+            # --wait blocks on the paperless healthcheck, so this single
+            # command already covers "migrations completed" and "ai-defer
+            # applied". paperless-init is NOT in the --wait set: compose's
+            # --wait fails an in-scope oneshot that exits 0 with no dependent.
             services_vm.succeed(
                 "docker compose -f /srv/stacks/paperless/compose.yaml "
-                "-p paperless up -d --wait --wait-timeout 600",
+                "-p paperless up -d --wait --wait-timeout 600 "
+                "paperless db redis tika gotenberg",
                 timeout=700,
             )
         except Exception:
@@ -347,5 +459,188 @@ pkgs.testers.runNixOSTest {
         outsider.fail(
             "curl -sf --max-time 5 http://services-vm:10100/ -o /dev/null"
         )
+
+    import json
+
+    PAPERLESS = "docker compose -f /srv/stacks/paperless/compose.yaml -p paperless"
+    # Every line Paperless logs, wherever this version sends a logger. Matched
+    # with `grep >/dev/null`, never `grep -q`: -q exits at the first match and
+    # the producer dies of SIGPIPE, which pipefail reports as a failure.
+    LOGS = "{ docker logs paperless 2>&1; cat /mnt/fast/paperless/data/log/*.log 2>/dev/null; }"
+
+    def ai_deferrals():
+        return int(services_vm.succeed(
+            LOGS + " | grep -c 'AI backend unreachable, retrying document' || true"
+        ).strip() or "0")
+
+    def scan_doc():
+        docs = json.loads(services_vm.succeed(
+            f"curl -sf --max-time 15 {AUTH} "
+            "'http://127.0.0.1:10100/api/documents/?page_size=100'"
+        ))["results"]
+        return next(d for d in docs if d["original_file_name"] == "scan-fixture.txt")
+
+    # -----------------------------------------------------------------------
+    # (h) ai-defer and the seeded workflow
+    # -----------------------------------------------------------------------
+    with subtest("ai-defer patched the source and paperless-init seeds the workflow"):
+        services_vm.succeed("docker logs paperless 2>&1 | grep 'ai-defer: CHANGE: patched' >/dev/null")
+        try:
+            services_vm.succeed(PAPERLESS + " up -d paperless-init")
+            services_vm.wait_until_succeeds(
+                "docker logs paperless_init 2>&1 "
+                "| grep 'paperless-init: CHANGE: created workflow' >/dev/null",
+                timeout=180,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        workflows = json.loads(services_vm.succeed(
+            f"curl -sf --max-time 15 {AUTH} http://127.0.0.1:10100/api/workflows/"
+        ))["results"]
+        assert [w["name"] for w in workflows] == ["AI: name and tag"], workflows
+        action = workflows[0]["actions"][0]
+        assert action["type"] == 8, action
+        assert action["ai_create_missing"] and action["ai_overwrite_existing"], action
+        triggers = {tr["type"]: tr for tr in workflows[0]["triggers"]}
+        assert sorted(triggers) == [2, 5], triggers  # Document Added, Manual
+        assert sorted(triggers[2]["sources"]) == [1, 2, 3, 4], triggers
+
+        # A second run finds it and leaves it alone.
+        services_vm.succeed(PAPERLESS + " up -d paperless-init")
+        services_vm.wait_until_succeeds(
+            "docker logs paperless_init 2>&1 | grep 'present - no change' >/dev/null",
+            timeout=180,
+        )
+
+    # -----------------------------------------------------------------------
+    # (i) The scan drop
+    # -----------------------------------------------------------------------
+    SFTP = (
+        "sftp -P 10103 -o BatchMode=yes "
+        "-o UserKnownHostsFile=/root/known_hosts -o StrictHostKeyChecking=yes "
+        # What the firmware may be limited to; each is off by default and
+        # added back only on this daemon.
+        "-o HostKeyAlgorithms=ssh-rsa -o PubkeyAcceptedAlgorithms=ssh-rsa "
+        "-o KexAlgorithms=diffie-hellman-group14-sha1 "
+    )
+
+    with subtest("the scanner uploads over SFTP and Paperless consumes it"):
+        services_vm.wait_for_unit("scan-sftp.service")
+        services_vm.wait_for_open_port(10103, "${nodes.services.networking.primaryIPAddress}")
+        scanner.succeed("install -m 0600 ${../keys/test-scanner-key} /root/scan-key")
+        # Pinned to the fixture's host key: proves sops -> /run/secrets -> sshd.
+        scanner.succeed(
+            "echo \"[services-vm]:10103 $(cut -d' ' -f1,2 ${../keys/test-scan-sftp-host-key.pub})\" "
+            "> /root/known_hosts"
+        )
+        scanner.succeed(
+            "printf 'Scan drop fixture: utility bill, statement date 2026-10-14, "
+            "amount due 87.42' > /tmp/scan-fixture.txt"
+        )
+        scanner.succeed(
+            "echo 'put /tmp/scan-fixture.txt inbox/scan-fixture.txt' "
+            f"| {SFTP} -i /root/scan-key -b - scanner@services-vm"
+        )
+        try:
+            services_vm.wait_until_succeeds(
+                f"curl -sf --max-time 10 {AUTH} "
+                "http://127.0.0.1:10100/api/documents/ | jq -e '.count == 2'",
+                timeout=600,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        # Consumed means removed from the drop.
+        services_vm.succeed("test -z \"$(ls -A /mnt/fast/paperless/consume/scanner)\"")
+
+    with subtest("the scan drop refuses symlinks, other keys and other hosts"):
+        scanner.fail(
+            "echo 'symlink /etc/passwd inbox/link' "
+            f"| {SFTP} -i /root/scan-key -b - scanner@services-vm"
+        )
+        scanner.succeed("install -m 0600 ${../keys/test-ssh-key} /root/wrong-key")
+        scanner.fail(
+            "echo 'ls' | " + SFTP + "-i /root/wrong-key -b - scanner@services-vm"
+        )
+        # The firewall drops it before sshd sees it.
+        outsider.fail("timeout 10 bash -c '</dev/tcp/services-vm/10103'")
+
+    # -----------------------------------------------------------------------
+    # (j) The desktop is off: the AI job waits
+    # -----------------------------------------------------------------------
+    with subtest("the AI job defers while the desktop refuses, then while it is dark"):
+        try:
+            # Refused: the port is open but nothing listens.
+            services_vm.wait_until_succeeds(
+                LOGS + " | grep 'AI backend unreachable, retrying document' >/dev/null",
+                timeout=300,
+            )
+            # Dark: a sleeping desktop's address answers nothing, so this is
+            # the 5s connect timeout, which must defer too.
+            desktop.succeed("iptables -I INPUT -p tcp --dport 11434 -j DROP")
+            seen = ai_deferrals()
+            services_vm.wait_until_succeeds(
+                LOGS + " | test $(grep -c 'AI backend unreachable, retrying document') -gt " + str(seen + 1),
+                timeout=300,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        services_vm.fail(LOGS + " | grep -E 'giving up on document|apply_ai_suggestions.*raised unexpected'")
+        doc = scan_doc()
+        assert doc["title"] == "scan-fixture", f"AI applied while the desktop was off: {doc}"
+
+    # -----------------------------------------------------------------------
+    # (k) The desktop wakes: the suggestion lands
+    # -----------------------------------------------------------------------
+    with subtest("once the desktop answers, the AI suggestion lands on the document"):
+        desktop.succeed("iptables -D INPUT -p tcp --dport 11434 -j DROP")
+        desktop.succeed("systemctl start fake-ollama.service")
+        desktop.wait_for_open_port(11434)
+        try:
+            services_vm.wait_until_succeeds(
+                f"curl -sf --max-time 10 {AUTH} "
+                "'http://127.0.0.1:10100/api/documents/?page_size=100' "
+                "| jq -e '.results[] | select(.original_file_name == \"scan-fixture.txt\") "
+                "| .title == \"Scan drop AI fixture title\"'",
+                timeout=300,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        doc = scan_doc()
+
+        def names(kind):
+            return {o["id"]: o["name"] for o in json.loads(services_vm.succeed(
+                f"curl -sf --max-time 15 {AUTH} http://127.0.0.1:10100/api/{kind}/"
+            ))["results"]}
+
+        # Missing items are created: the library started with none.
+        assert "scan-fixture-tag" in [names("tags")[i] for i in doc["tags"]], doc
+        assert names("correspondents")[doc["correspondent"]] == "Fixture Utility Co", doc
+        assert names("document_types")[doc["document_type"]] == "Bill", doc
+        assert doc["created"].startswith("2026-10-14"), doc
+        # Paperless's side of the contract: structured output, no thinking.
+        desktop.succeed(
+            "${pkgs.jq}/bin/jq -s -e 'map(select(.path == \"/api/chat\")) "
+            "| length > 0 and all(.body.think == false and (.body.format | type) == \"object\")' "
+            "/tmp/fake-ollama.jsonl"
+        )
+
+    # -----------------------------------------------------------------------
+    # (l) A restart re-runs ai-defer on a patched tree
+    # -----------------------------------------------------------------------
+    with subtest("a restart finds the patch in place and stays healthy"):
+        services_vm.succeed("docker restart paperless")
+        try:
+            services_vm.wait_until_succeeds(
+                "test \"$(docker inspect -f '{{.State.Health.Status}}' paperless)\" = healthy",
+                timeout=600,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        services_vm.succeed("docker logs paperless 2>&1 | grep 'ai-defer: already patched - no change' >/dev/null")
   '';
 }

@@ -81,6 +81,13 @@ secrets:
     freeze: true
     note: "done by hand — never touch; pubkey x3 + Hetzner ssh-copy-id; tmpfiles C+ copy for backrest"
     targets: [{ file: nixos/secrets.sops.yaml, key: BACKUP_STORAGEBOX_SSH_KEY, part: private }]
+  - name: nixos/SCAN_SFTP_HOST_KEY
+    class: derived
+    recipe: rsa-2048
+    freeze: true
+    note: "the scan drop's sshd host key; 2048 because the scanner firmware's RSA support is the floor"
+    reminder: "after nrs-vm, import /run/scan-sftp/host_key.pub as the scanner's Server Public Key (docs/bring-up.md)"
+    targets: [{ file: nixos/secrets.sops.yaml, key: SCAN_SFTP_HOST_KEY, part: private }]
 
   # --- headscale-vps/secrets.sops.yaml -------------------------------------
   - name: vps/TAILSCALE_AUTH_KEY

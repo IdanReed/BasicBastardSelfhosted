@@ -53,6 +53,7 @@ in
     ./modules/qbit-listen.nix
     ./modules/remarkable-notes.nix
     ./modules/renovate.nix
+    ./modules/scan-sftp.nix
     ./modules/secrets.nix
     ./modules/stack-env.nix
   ];

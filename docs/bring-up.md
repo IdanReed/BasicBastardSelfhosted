@@ -1235,7 +1235,45 @@ deploy, so its tmpfiles rules exist.
 | `automation` | the Reolink camera-side setup and `FRIGATE_REOLINK_USER`/`PASSWORD` |
 | `beszel` | `USER_EMAIL` (your Authentik email) and `FILESYSTEM` (`findmnt -no SOURCE /` on the VM) before the first boot |
 | every OIDC stack | §14 — the VPS rebuild lands first |
+| `paperless` | nothing to boot. Its AI needs the desktop's Ollama (§19 step 11) — until then every new document waits for it, nothing fails — and the scanner is the section below |
 | `gatus` | nothing — but it deploys in the same wave and pages for every endpoint still starting |
+
+### The document scanner
+
+The Brother ADS-1700W uploads by SFTP to the scan drop on the services VM
+(`nixos/modules/scan-sftp.nix`, `10.0.0.3:10103`), and Paperless consumes
+from there. The drop admits one address and one key, both the scanner's.
+
+1. **Reserve its address** on OPNsense (Services → DHCP → static mapping for
+   the scanner's MAC): `10.0.0.53`, the drop's `bbs.scanSftp.allowFrom`. A
+   different address means changing that option.
+2. **Fetch the drop's host key** (minted by `sopsgen apply`, §4; live after
+   `nrs-vm`): `ssh idan@10.0.0.3 cat /run/scan-sftp/host_key.pub > scan-host.pub`.
+3. **The scanner's key pair.** Web UI `https://10.0.0.53/` → Network →
+   Security → Client Key Pair → create one (RSA), then export its public key.
+   Paste it as `scanner` in `ssh-pubkeys.nix`, commit, `nrs-vm`.
+4. **Pin the drop.** Network → Security → Server Public Key → import
+   `scan-host.pub`.
+5. **The profile.** Scan → Scan to FTP/SFTP/Network → set a profile to SFTP,
+   then in that profile:
+
+   | Field | Value |
+   |---|---|
+   | Host Address | `10.0.0.3` |
+   | Port Number | `10103` |
+   | Username | `scanner` |
+   | Auth. Method | Public Key — the client key pair from step 3 |
+   | Server Public Key | the one imported in step 4 |
+   | Store Directory | `inbox` |
+   | File Type | PDF (not searchable PDF — Paperless runs its own OCR) |
+   | Quality | 300 dpi; duplex and blank-page skip as wanted |
+
+**Verify:** scan one page to that profile. On the VM, `journalctl -u scan-sftp`
+shows `Accepted publickey for scanner from 10.0.0.53`; the document is in
+Paperless within a minute, titled with its file name; with the desktop up, the
+title, tags and correspondent change within a few minutes. A failed key
+exchange in that journal is the firmware asking for an algorithm the drop
+does not offer: name it in the drop's `sshd_config`.
 
 The first-login and UI steps each app keeps are [for-shame.md](for-shame.md);
 claim the "first login owns it" apps right after their first deploy.
@@ -1338,10 +1376,27 @@ Then Grafana → *Login attempts & bans (VPS)*: *VPS lines shipped* is non-zero.
    `sudo tailscale up --login-server=https://headscale.idanreed.com --accept-routes`
    → Authentik as **`idan`** → TOTP.
 10. **Monitors:** `niri msg outputs`, edit `nixos-de/modules/home/niri.nix`, `hms`.
+11. **Ollama (Paperless AI).** The switch that first brings
+    `modules/nixos/ollama.nix` needs the CUDA cache passed by hand — it is
+    only in `nix.conf` after that switch, and without it CUDA compiles for
+    hours:
+
+    ```bash
+    sudo nixos-rebuild switch --flake .#desktop \
+      --option extra-substituters https://cache.nixos-cuda.org \
+      --option extra-trusted-public-keys cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=
+    ```
+
+    `ollama-model-loader` then pulls `gemma4:12b` (about 8 GB). Paperless
+    reaches it at the desktop's tailnet address, pinned in
+    `PAPERLESS_AI_LLM_ENDPOINT` (`stacks/paperless/compose.yaml`): if
+    `tailscale ip -4` is not `100.64.0.3` after joining, change it there.
 
 **Verify:** `cd nixos-de && ./test.sh` is green; `ssh vps` and `ssh arcane-vm`
 work through the `/run/secrets/ssh/*` identities; a no-op `sopsedit
-nixos/secrets.sops.yaml` leaves `git diff` clean.
+nixos/secrets.sops.yaml` leaves `git diff` clean; `ollama list` shows
+`gemma4:12b`, and `ssh idan@10.0.0.3 docker exec paperless curl -fsS
+http://100.64.0.3:11434/api/version` answers.
 
 ---
 

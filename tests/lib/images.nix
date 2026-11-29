@@ -347,13 +347,13 @@
     finalImageName = "ghcr.io/onemorebyte/hydroxide";
     finalImageTag = "v0.2.30";
   };
-  "ghcr_io_paperless-ngx_paperless-ngx_2_20" = {
-    composeRef = "ghcr.io/paperless-ngx/paperless-ngx:2.20";
+  "ghcr_io_paperless-ngx_paperless-ngx_3_5_1" = {
+    composeRef = "ghcr.io/paperless-ngx/paperless-ngx:3.5.1";
     imageName = "ghcr.io/paperless-ngx/paperless-ngx";
-    imageDigest = "sha256:6c86cad803970ea782683a8e80e7403444c5bf3cf70de63b4d3c8e87500db92f";
-    hash = "sha256-g/jYJPVb1lPPP9jVsQnZoLKKvvjXpqRlZYxwKrMBBJQ=";
+    imageDigest = "sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9";
+    hash = "sha256-Efukr2qb7lGjTENoe9Y6suxz51LFUYmi3dlFDb68KsE=";
     finalImageName = "ghcr.io/paperless-ngx/paperless-ngx";
-    finalImageTag = "2.20";
+    finalImageTag = "3.5.1";
   };
   "ghcr_io_seerr-team_seerr_v3_4_1" = {
     composeRef = "ghcr.io/seerr-team/seerr:v3.4.1";
