@@ -197,5 +197,57 @@ if FOLDER_ID not in folders:
 else:
     log(f"syncthing folder '{FOLDER_ID}' already exists")
 
+# The handwritten notes rm-notes generates (nixos/modules/remarkable-notes.nix)
+# are a folder of their own, Send Only: peers receive them, and an edit made on
+# a peer stays there as "locally changed" instead of coming back. The vault
+# folder ignores the subtree, which is what lets one folder nest in another.
+# The host's tmpfiles own the path; Syncthing only adds its .stfolder marker.
+HW_ID = "remarkable-handwritten"
+HW_PATH = "/var/syncthing/vault/remarkable/handwritten"
+if HW_ID not in folders:
+    code, body = request(
+        f"{ST}/rest/config/folders/{HW_ID}",
+        method="PUT",
+        body={
+            "id": HW_ID,
+            "label": "reMarkable handwriting (read-only)",
+            "path": HW_PATH,
+            "type": "sendonly",
+            "devices": [],
+        },
+        headers=st_headers,
+    )
+    if code >= 300:
+        fatal(f"syncthing PUT folder {HW_ID} returned {code}: {body[:400]}")
+    log(f"CHANGE: created syncthing folder '{HW_ID}' (send only)")
+else:
+    log(f"syncthing folder '{HW_ID}' already exists")
+
+# Ignore lines this stack needs; lines anyone else added are kept. rm-notes
+# writes through a dot-prefixed temp file and a rename, and the temp file is
+# never worth a sync.
+WANT_IGNORES = {
+    FOLDER_ID: ["/remarkable/handwritten", "*.rm-notes-tmp"],
+    HW_ID: ["*.rm-notes-tmp"],
+}
+for folder, wanted in WANT_IGNORES.items():
+    code, body = request(f"{ST}/rest/db/ignores?folder={folder}", headers=st_headers)
+    if code != 200:
+        fatal(f"syncthing GET ignores for {folder} returned {code}: {body[:400]}")
+    have = json.loads(body).get("ignore") or []
+    missing = [line for line in wanted if line not in have]
+    if not missing:
+        log(f"syncthing ignores for '{folder}' already as intended")
+        continue
+    code, body = request(
+        f"{ST}/rest/db/ignores?folder={folder}",
+        method="POST",
+        body={"ignore": have + missing},
+        headers=st_headers,
+    )
+    if code >= 300:
+        fatal(f"syncthing POST ignores for {folder} returned {code}: {body[:400]}")
+    log(f"CHANGE: syncthing ignores for '{folder}' += {missing}")
+
 log("done")
 PY

@@ -51,6 +51,7 @@ in
     ./modules/forgejo-runner.nix
     ./modules/network.nix
     ./modules/qbit-listen.nix
+    ./modules/remarkable-notes.nix
     ./modules/renovate.nix
     ./modules/secrets.nix
     ./modules/stack-env.nix

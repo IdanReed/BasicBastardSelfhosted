@@ -1,0 +1,49 @@
+# Kernel options the lockdown needs, every one BUILT IN (=y).
+#
+# Read twice: by kernel.nix, which fails the build if the final .config has any
+# of these at anything but =y (scripts/config drops an option with an unmet
+# dependency without a word), and by install-kernel.sh, which checks the
+# running kernel's /proc/config.gz before calling a trial boot good.
+#
+# =m is not acceptable for any of them: a module that fails to load would
+# leave the firewall absent rather than refusing traffic.
+
+# Tailscale with a real interface (stock has neither).
+NET_CORE
+TUN
+
+# Policy routing: tailscaled's own packets carry fwmark 0x80000 and bypass
+# its routing table through an `ip rule`.
+IP_ADVANCED_ROUTER
+IP_MULTIPLE_TABLES
+IPV6
+IPV6_MULTIPLE_TABLES
+
+# nftables, inet family. `meta` (iifname/oifname/skuid/skgid) is part of
+# nf_tables itself in 5.4; cgroupv2 socket matching is not available before
+# 5.13, so the owner match is the socket's gid.
+NETFILTER
+NETFILTER_ADVANCED
+NETFILTER_NETLINK
+NF_CONNTRACK
+NF_TABLES
+NF_TABLES_INET
+NF_TABLES_IPV4
+NF_TABLES_IPV6
+NFT_CT
+NFT_COUNTER
+NFT_LIMIT
+NFT_LOG
+NF_LOG_COMMON
+NF_LOG_IPV4
+NF_LOG_IPV6
+NFT_REJECT
+NFT_REJECT_INET
+NFT_REJECT_IPV4
+NFT_REJECT_IPV6
+NF_REJECT_IPV4
+NF_REJECT_IPV6
+
+# /proc/config.gz, so a booted kernel can be checked against this list.
+IKCONFIG
+IKCONFIG_PROC

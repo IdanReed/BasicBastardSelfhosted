@@ -541,6 +541,22 @@
         "type": "github"
       }
     },
+    "nixpkgs_4": {
+      "locked": {
+        "lastModified": 1787964612,
+        "narHash": "sha256-0N9nghg3nwzX6b6qc77EzjR9cu/Z+UR66FlfsCqiURs=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "e8be7818e19ada32105a8af937a6a473b38167ca",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixvim": {
       "inputs": {
         "flake-parts": "flake-parts_2",
@@ -652,6 +668,24 @@
         "type": "github"
       }
     },
+    "remarkable2": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_4"
+      },
+      "locked": {
+        "lastModified": 1788535724,
+        "narHash": "sha256-kjBbG7yYPkh66N5vSYAo4fS63f9AAEztaB+R27FMPew=",
+        "owner": "usertam",
+        "repo": "remarkable2",
+        "rev": "609fd5c4eb119dc87dbc3df836f68c142d5de737",
+        "type": "github"
+      },
+      "original": {
+        "owner": "usertam",
+        "repo": "remarkable2",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "disko": "disko",
@@ -667,6 +701,7 @@
         "nixvim": "nixvim",
         "noctalia": "noctalia",
         "noctalia-greeter": "noctalia-greeter",
+        "remarkable2": "remarkable2",
         "sops-nix": "sops-nix",
         "sops-nix-unstable": "sops-nix-unstable",
         "stylix": "stylix",

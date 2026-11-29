@@ -1,0 +1,7 @@
+[Unit]
+Description=rm-lockdown: check the firewall is loaded and unchanged, else Wi-Fi off
+After=rm-lockdown-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rm-lockdown/bin/firewall.sh verify

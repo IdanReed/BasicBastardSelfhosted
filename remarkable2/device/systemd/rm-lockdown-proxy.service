@@ -1,0 +1,17 @@
+[Unit]
+Description=rm-lockdown: reMarkable cloud names -> rmfakecloud over the tailnet
+Documentation=file:/opt/rm-lockdown/bin/rm-proxy
+After=rm-lockdown-tailscaled.service
+Wants=rm-lockdown-tailscaled.service
+RequiresMountsFor=/home/root/.config/rm-lockdown
+# Skipped cleanly until bootstrap.sh has delivered the certificate.
+ConditionPathExists=/home/root/.config/rm-lockdown/proxy/proxy.key
+ConditionPathExists=/home/root/.config/rm-lockdown/proxy/proxy.bundle.crt
+
+[Service]
+ExecStart=/opt/rm-lockdown/bin/rm-proxy
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

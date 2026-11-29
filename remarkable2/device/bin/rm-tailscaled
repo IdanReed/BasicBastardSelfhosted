@@ -1,0 +1,22 @@
+#!/bin/sh
+# tailscaled under TAILSCALE_GID — the gid the firewall's Wi-Fi rules match on —
+# with its state on /home (the rootfs is replaced by every firmware update) and
+# Tailscale's log upload off. Port, interface and gid come from the same env as
+# the firewall, so they cannot disagree.
+set -eu
+# systemd hands units a minimal PATH, so nothing may run before this line;
+# /sbin is where a split-/usr tablet keeps modprobe.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+PATH="$here:$PATH:/usr/sbin:/usr/bin:/sbin:/bin"
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+rml_load_env
+mkdir -p "$TAILSCALE_STATEDIR"
+chmod 700 "$TAILSCALE_STATEDIR"
+exec setpriv --regid="$TAILSCALE_GID" --clear-groups -- \
+	tailscaled \
+	--statedir="$TAILSCALE_STATEDIR" \
+	--state="$TAILSCALE_STATEDIR/tailscaled.state" \
+	--port="$TAILSCALE_PORT" \
+	--tun="$TAILNET_IF" \
+	--no-logs-no-support

@@ -23,6 +23,8 @@
 #   ./tests/run.sh dawarich       # heavy: the force_ssl/sidekiq interlock + seeded admin
 #   ./tests/run.sh vaultwarden    # the ADMIN_TOKEN $-mangling regression + backup paths
 #   ./tests/run.sh notes-sync     # heavy: rmfakecloud create-once window + the bare 22000 publish
+#   ./tests/run.sh remarkable-notes # heavy: rm-notes against a real rmfakecloud — three lanes, the API move, the sandbox
+#   ./tests/run.sh remarkable-lockdown # the tablet's firewall + units on x86: egress by gid, tailnet join, fail-closed
 #   ./tests/run.sh util           # no-secrets stack, glance offline, the unhealthy-container alert
 #   ./tests/run.sh windmill       # heavy: the seeded dependency cache + admin@windmill.dev retired
 #   ./tests/run.sh restore        # the restore DRILL: dumps + a real restic repo round trip
@@ -45,6 +47,7 @@
 #   ./tests/run.sh penpot         # heavy: the offline OIDC redirect contract, password login + registration refused
 #   ./tests/run.sh disko          # disk-config.nix actually partitions
 #   ./tests/run.sh proxmox        # image build gate (also part of all)
+#   ./tests/run.sh remarkable2    # reMarkable bundle build gate: kernel + static userland (also part of all)
 #   ./tests/run.sh proxmox-boot   # boots the image: cloud-init key -> sops decrypt
 #   ./tests/run.sh stack <name>   # one stack, fast — for iterating on it
 #   ./tests/run.sh all            # everything above
@@ -131,7 +134,7 @@ case "$TARGET" in
     ;;
 
   # Keep this arm one line starting with `vps |` — run-sh-suite-parity reads it.
-  vps | services | tailnet | authentik | paperless | backrest | rotation | gitops | forwardauth | forgejo | media | immich | books | automation | tracking | firefly | dawarich | vaultwarden | notes-sync | util | windmill | restore | tandoor | wger | mealie | actual | wealthfolio | gatus | docspace | beszel | journald-logging | silverbullet | outline | victorialogs | ratio | proton | excalidraw | grist | penpot)
+  vps | services | tailnet | authentik | paperless | backrest | rotation | gitops | forwardauth | forgejo | media | immich | books | automation | tracking | firefly | dawarich | vaultwarden | notes-sync | remarkable-notes | remarkable-lockdown | util | windmill | restore | tandoor | wger | mealie | actual | wealthfolio | gatus | docspace | beszel | journald-logging | silverbullet | outline | victorialogs | ratio | proton | excalidraw | grist | penpot)
     exec nix-build tests "${NIX_ARGS[@]}" -A "checks.$TARGET" --no-out-link
     ;;
 
@@ -140,9 +143,16 @@ case "$TARGET" in
     exec nix build .#proxmox-image --no-link --print-build-logs
     ;;
 
+  remarkable2)
+    # Likewise a flake build: the armv7 kernel (kernel-required.txt checked at
+    # configure time) and the static userland.
+    exec nix build .#remarkable2-bundle --no-link --print-build-logs
+    ;;
+
   all)
     nix-build tests "${NIX_ARGS[@]}" -A all --no-out-link
-    # The image build gate rides along: "all" should mean all.
+    # The image and bundle build gates ride along: "all" should mean all.
+    nix build .#remarkable2-bundle --no-link --print-build-logs
     exec nix build .#proxmox-image --no-link --print-build-logs
     ;;
 

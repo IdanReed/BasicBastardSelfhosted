@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rm-notes"
+version = "1"
+requires-python = ">=3.11"
+dependencies = ["rmscene>=0.8,<0.9", "rmc"]
+
+[project.scripts]
+rm-notes = "rm_notes.cli:main"
+
+[tool.setuptools]
+packages = ["rm_notes"]

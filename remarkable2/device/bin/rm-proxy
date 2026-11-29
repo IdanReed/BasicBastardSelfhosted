@@ -1,0 +1,18 @@
+#!/bin/sh
+# rmfakecloud-proxy: terminates TLS for reMarkable's cloud names on
+# 127.0.0.1:443 (hosts.sh points them there) and forwards to rmfakecloud over
+# the tailnet. Its leaf certificate and key come from bootstrap.sh; the CA that
+# signed them was destroyed after signing.
+set -eu
+# systemd hands units a minimal PATH, so nothing may run before this line;
+# /sbin is where a split-/usr tablet keeps modprobe.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+PATH="$here:$PATH:/usr/sbin:/usr/bin:/sbin:/bin"
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+rml_load_env
+exec rmfakecloud-proxy \
+	-addr 127.0.0.1:443 \
+	-cert "$PROXY_DIR/proxy.bundle.crt" \
+	-key "$PROXY_DIR/proxy.key" \
+	"https://$RMFAKECLOUD_HOST"

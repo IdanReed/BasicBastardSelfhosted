@@ -1,0 +1,21 @@
+[Unit]
+Description=rm-lockdown: tailscaled (the only process allowed on Wi-Fi)
+Documentation=file:/opt/rm-lockdown/bin/rm-tailscaled
+# Requires, not Wants: no firewall, no tailscaled — and a stop or restart of
+# the firewall unit carries over to this one.
+Requires=rm-lockdown-firewall.service
+After=rm-lockdown-firewall.service network-pre.target
+Wants=network-pre.target
+RequiresMountsFor=/home/root/.config/rm-lockdown
+
+[Service]
+Type=notify
+ExecStart=/opt/rm-lockdown/bin/rm-tailscaled
+ExecStopPost=/opt/rm-lockdown/bin/tailscaled --cleanup
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=tailscale
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

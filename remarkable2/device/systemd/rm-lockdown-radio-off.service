@@ -1,0 +1,7 @@
+[Unit]
+Description=rm-lockdown: force Wi-Fi off (firewall failed to load or verify)
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rm-lockdown/bin/firewall.sh radio-off

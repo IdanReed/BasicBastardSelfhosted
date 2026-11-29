@@ -1431,3 +1431,5 @@ thumbnails) — those regenerate.
   OpenVINO on `/dev/dri`.
 - **OPNsense, VLANs and Proxmox itself** are configured by hand; the network
   layout is in [services.md](services.md#network).
+- **The reMarkable 2** is optional and comes after §17 (notes-sync deployed)
+  and §7 (`tag:remarkable` needs `nrs-vps`): [remarkable.md](remarkable.md).

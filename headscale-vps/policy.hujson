@@ -27,6 +27,10 @@
   "tagOwners": {
     "tag:server": ["idan@"],
     "tag:guest": ["idan@"],
+    // The reMarkable 2 (remarkable2/): registered once with a single-use
+    // tagged preauthkey (remarkable2/bootstrap.sh), so it belongs to no user
+    // and rule 1 never applies with it as the source.
+    "tag:remarkable": ["idan@"],
   },
 
   "acls": [
@@ -67,6 +71,15 @@
     {
       "action": "accept",
       "src": ["tag:guest"],
+      "dst": ["services-vm:443"],
+    },
+
+    // The tablet syncs with rmfakecloud through Caddy and reaches nothing
+    // else; its own firewall (remarkable2/) allows the same one destination.
+    // idan's devices reach its SSH through rule 1.
+    {
+      "action": "accept",
+      "src": ["tag:remarkable"],
       "dst": ["services-vm:443"],
     },
   ],

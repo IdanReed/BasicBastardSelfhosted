@@ -1,0 +1,22 @@
+# The tablet this bundle is for. install.sh and install-kernel.sh refuse while
+# a value is UNSET or the tablet disagrees with it.
+#
+# Set every UNSET value from probe.sh output (Phase 0) — it prints a ready
+# block at the end. A firmware update replaces the rootfs, kernel included:
+# re-run probe.sh and re-check every line here before reinstalling.
+
+# probe.sh "firmware" (REMARKABLE_RELEASE_VERSION, else /etc/version)
+FIRMWARE_VERSION=UNSET
+# probe.sh "uname -r" on the stock kernel
+STOCK_KERNEL_RELEASE=UNSET
+# The device tree in /boot that the stock bootloader loads (probe.sh "boot")
+DTB_NAME=UNSET
+# reMarkable/linux revision the bundle's kernel is built from. Must be the
+# release branch the pinned firmware ships; install-kernel.sh compares it with
+# the bundle's VERSION. Changing it means overriding the kernel source in
+# remarkable2/kernel.nix.
+KERNEL_SOURCE_REV=d54fe67bf86e918468b936f97a2ec39f4f87a3d9
+# `yes` only after Phase 0's recovery rehearsal: booting the other A/B slot on
+# purpose, and knowing the USB recovery path. install-kernel.sh --persist
+# refuses without it.
+RECOVERY_REHEARSED=no

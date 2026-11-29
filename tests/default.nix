@@ -153,6 +153,10 @@ let
     dawarich = callSuite ./suites/dawarich.nix { };
     vaultwarden = callSuite ./suites/vaultwarden.nix { };
     notes-sync = callSuite ./suites/notes-sync.nix { };
+    remarkable-notes = callSuite ./suites/remarkable-notes.nix { };
+    # Not a stack suite: the tablet's lockdown (remarkable2/device/) on an x86
+    # stand-in. The armv7 bundle's gate is `run.sh remarkable2`.
+    remarkable-lockdown = callSuite ./suites/remarkable-lockdown.nix { };
     util = callSuite ./suites/util.nix { };
     windmill = callSuite ./suites/windmill.nix { };
     restore = callSuite ./suites/restore.nix { };

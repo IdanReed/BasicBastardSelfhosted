@@ -109,6 +109,24 @@ on the reason.
   aliases use. nixos-rebuild-ng in both nixpkgs pins still accepts it, with a
   deprecation warning in favour of `--sudo`; switch everything at once when it
   goes.
+- **D-70 — The reMarkable reaches the tailnet and nothing else.** Its kernel
+  (`remarkable2/`) exists for netfilter, which the stock build lacks and no
+  module can add; the ruleset lets only tailscaled's packets out over Wi-Fi
+  and only `services-vm:443` over the tailnet, and `tag:remarkable` allows
+  the same one destination. Everything on the tablet runs as root and a
+  firmware update erases the lockdown, so updates stay blocked and the
+  OPNsense rule for its MAC is the control that survives a reflash.
+  Handwriting never goes to MyScript (rmfakecloud's `RMAPI_HWR_*` stay unset).
+- **D-71 — The tablet's tailnet node never expires.** One single-use tagged
+  preauthkey, used once over USB; `node.expiry = 0` like every node. A 14-day
+  staleness alert (`remarkable-notes-stale`) replaces expiry, and
+  `headscale nodes delete` revokes rmfakecloud too, which is tailnet-only.
+- **D-72 — rm-notes is a host unit, not a stack.** File-in/file-out with no
+  port: a systemd sandbox can hold it to loopback and 1000:1000 with no
+  supplementary groups, nothing needs publishing to a registry, and its suite
+  runs it beside a real rmfakecloud. Typed notes mirror the tablet (an edited
+  note is kept, the tablet's version lands beside it); `Import/` is one-way;
+  nothing is ever deleted.
 
 ### Tests/CI
 

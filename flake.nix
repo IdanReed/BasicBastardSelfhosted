@@ -91,6 +91,12 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
+
+    # reMarkable 2: the static armv7l cross package set and the 5.4.70 kernel
+    # build that remarkable2/ overrides. Does NOT follow our nixpkgs: the
+    # static musl cross set is only known to build against its own lock. The
+    # repo carries no licence, so remarkable2/ consumes it and never copies it.
+    remarkable2.url = "github:usertam/remarkable2";
   };
 
   outputs =
@@ -224,17 +230,32 @@
         ];
       };
 
-      # Both attributes must live in ONE `packages.${system}` set: Nix does not
+      # Every attribute must live in ONE `packages.${system}` set: Nix does not
       # merge sibling dynamic-attribute paths sharing a key.
-      packages.${system} = rec {
-        # Proxmox VMA image for initial provisioning of the services VM.
-        proxmox-image = nixos-generators.nixosGenerate {
-          inherit system;
-          modules = servicesBase ++ [ ./nixos/proxmox-image.nix ];
-          format = "proxmox";
-        };
+      packages.${system} =
+        let
+          # The reMarkable 2 lockdown (remarkable2/default.nix).
+          rm2 = import ./remarkable2 {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit (inputs) remarkable2;
+            stamp = "${builtins.substring 0 8 (inputs.self.lastModifiedDate or "19700101")}.${
+              inputs.self.shortRev or inputs.self.dirtyShortRev or "unknown"
+            }";
+          };
+        in
+        rec {
+          # Proxmox VMA image for initial provisioning of the services VM.
+          proxmox-image = nixos-generators.nixosGenerate {
+            inherit system;
+            modules = servicesBase ++ [ ./nixos/proxmox-image.nix ];
+            format = "proxmox";
+          };
 
-        default = proxmox-image;
-      };
+          remarkable2-kernel = rm2.kernel;
+          remarkable2-userland = rm2.userland;
+          remarkable2-bundle = rm2.bundle;
+
+          default = proxmox-image;
+        };
     };
 }
