@@ -11,11 +11,12 @@
 #
 # What changes, in the three files below:
 #   - a new LLMUnavailableError for "nothing answered": connection refused or
-#     reset, connect timeout (openai's APIConnectionError; for the Ollama
-#     backend also its 503, queue full);
-#   - the client's connect timeout drops to 5s, so a sleeping desktop (whose
-#     tailnet address blackholes) holds a worker 5s, not the 300s request
-#     timeout;
+#     reset, and a connect timeout even when the openai client has wrapped it
+#     in APITimeoutError (for the Ollama backend also its 503, queue full);
+#   - every call first probes the endpoint with one 5s TCP connect, so a
+#     sleeping desktop (whose tailnet address blackholes) costs a worker 5s,
+#     not the client's retries each waiting out the kernel's SYN timeout; the
+#     httpx client's connect timeout is 5s too;
 #   - the celery task re-queues itself every PAPERLESS_AI_DEFER_INTERVAL
 #     seconds (default 300) for up to PAPERLESS_AI_DEFER_MAX_HOURS (default
 #     168), as a retry of the SAME task id, so the task list shows one record
@@ -98,7 +99,8 @@ BBS_CONNECT_TIMEOUT: Final = 5.0
                 raise LLMTimeoutError from exc
             if self._is_provider_error(exc):
 ''',
-     '''        try:
+     '''        self._bbs_probe()
+        try:
             yield
         except httpx.ConnectTimeout as exc:
             # BBS ai-defer: before the generic timeout — nothing answered.
@@ -106,8 +108,13 @@ BBS_CONNECT_TIMEOUT: Final = 5.0
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError from exc
         except Exception as exc:
+            # A connect timeout is a dark desktop, not a slow model, but the
+            # openai client wraps it in APITimeoutError: look at the cause
+            # before the timeout test.
+            if self._is_connect_timeout(exc):
+                raise LLMUnavailableError from exc
             # openai's APITimeoutError subclasses APIConnectionError, so the
-            # timeout test must stay first.
+            # timeout test must stay before the unavailable one.
             if self._is_openai_timeout(exc):
                 raise LLMTimeoutError from exc
             if self._is_unavailable(exc):
@@ -117,7 +124,36 @@ BBS_CONNECT_TIMEOUT: Final = 5.0
     ("paperless_ai/client.py",
      '''    def _is_provider_error(self, exc: Exception) -> bool:
 ''',
-     '''    def _is_unavailable(self, exc: Exception) -> bool:
+     '''    def _bbs_probe(self) -> None:
+        # BBS ai-defer: one TCP connect, 5s, before any request. A sleeping
+        # desktop's address drops packets, and the openai client — handed a
+        # flat request timeout by llama-index — would wait for the kernel to
+        # give up on each SYN (about two minutes) on every one of its
+        # retries. Nothing answering here means unavailable, at once.
+        import socket
+        from urllib.parse import urlsplit
+
+        endpoint = urlsplit(self.settings.llm_endpoint or "")
+        if not endpoint.hostname:
+            return
+        port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+        try:
+            socket.create_connection((endpoint.hostname, port), timeout=BBS_CONNECT_TIMEOUT).close()
+        except OSError as exc:
+            raise LLMUnavailableError from exc
+
+    @staticmethod
+    def _is_connect_timeout(exc: BaseException) -> bool:
+        # BBS ai-defer: anywhere in the cause chain.
+        seen = 0
+        while exc is not None and seen < 8:
+            if isinstance(exc, httpx.ConnectTimeout):
+                return True
+            exc = exc.__cause__ or exc.__context__
+            seen += 1
+        return False
+
+    def _is_unavailable(self, exc: Exception) -> bool:
         # BBS ai-defer. ollama-python turns httpx.ConnectError into the
         # builtin ConnectionError; 503 is Ollama's "queue full".
         if isinstance(exc, (httpx.ConnectError, ConnectionError)):
