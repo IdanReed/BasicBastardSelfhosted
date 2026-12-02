@@ -57,6 +57,19 @@ entries:
     identifiers:
       name: headscale-users
 
+  # The habit tracker's users (tandem-oidc.yaml and forward-auth.yaml's
+  # tandem-dashboard are bound to it): idan, declared below, and the one other
+  # member, added by hand in the admin UI after their invitation. Declared
+  # here, not in tandem-oidc.yaml, because idan's `groups:` replaces his
+  # memberships on every apply and its !Find must resolve whenever this file
+  # applies. Nothing in the repo rewrites an invitee's groups, so a hand-added
+  # membership persists.
+  - model: authentik_core.group
+    id: tandem-users-group
+    state: present
+    identifiers:
+      name: tandem-users
+
   # idan alone. A superuser group, so he administers Authentik itself (and
   # mints invitations) without akadmin, and the group every app maps to its
   # own admin role — docs/accounts.md has the per-app list.
@@ -156,3 +169,4 @@ entries:
       groups:
         - !Find [authentik_core.group, [name, headscale-users]]
         - !Find [authentik_core.group, [name, Admin]]
+        - !Find [authentik_core.group, [name, tandem-users]]

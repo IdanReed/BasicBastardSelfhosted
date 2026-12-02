@@ -404,6 +404,12 @@
     # process, not just the file modes. It is also the git working tree the
     # sync sidecar (uid 1000) commits from.
     "d /mnt/fast/silverbullet/space 0755 1000 1000 -"
+    # === tandem (bind sources in its compose.yaml) ===
+    # 1000:1000, and the image cannot heal a wrong owner: it runs as
+    # `user: 1000:1000` with no shell, no root entrypoint and no chown, so the
+    # first write to a root-owned /data exits the container. One directory holds
+    # habits.db (SQLite, WAL), the whole state, dumped by backup-prepare.sh.
+    "d /mnt/fast/tandem 0755 1000 1000 -"
     # === tandoor (bind sources in its compose.yaml) ===
     # Runs as ROOT: no USER instruction, nginx and gunicorn both root, and
     # boot.sh chmods the media root on every start.

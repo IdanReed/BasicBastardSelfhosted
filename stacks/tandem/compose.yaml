@@ -1,0 +1,97 @@
+# Tandem — the Loop Habit Tracker clone's sync server and read-only dashboard
+# (10310, the Tracking block's next free port after Wealthfolio's 10309). Built
+# from the app's own repo; its docs/deploy.md is the runbook.
+#
+# One container, one SQLite file. Two clients, two auth paths, one port:
+#   - the phones POST /api/v1/sync with an Authentik access token (a public
+#     PKCE client, tandem-oidc.yaml). The server verifies the JWT against the
+#     provider's JWKS; identity is the token's `sub`, and a user row is created
+#     on that user's first sync.
+#   - the dashboard (everything else) sits behind Caddy forward auth
+#     (forward-auth.yaml's `tandem` provider) and TRUSTS X-Authentik-Username
+#     as the viewer. Anything that reaches this port without passing Caddy
+#     could claim any user, which is why the publish is loopback-only and the
+#     Caddyfile strips every client-sent X-Authentik-* header.
+# Both Authentik applications are bound to `tandem-users`: nobody outside that
+# group can get a token or open the dashboard.
+#
+# Invariants:
+#   - Boot never depends on Authentik. The JWKS is fetched lazily on the first
+#     sync and cached (HABITS_JWKS_TTL_SECS). During an outage the cached keys
+#     keep verifying; with no keys the API answers 503 and the apps retry.
+#     /healthz and the dashboard are unaffected, and the stack suite boots it
+#     with no route to anything.
+#   - auth.idanreed.com is pinned to the VPS's tailnet IP, the ldap/docspace
+#     pin: the JWKS then rides the tailnet, and the one egress this stack needs
+#     is 100.64.0.1:443 (egress.nix). If the VPS's tailnet IP is not
+#     100.64.0.1, change all of them.
+#   - Identity is `sub`. A rebuilt Authentik database issues new subs, and the
+#     next sync creates new, empty users. The old rows stay in habits.db under
+#     the old ids until they are re-keyed by hand.
+#   - Backup: everything is /mnt/fast/tandem/habits.db (WAL, synchronous=FULL),
+#     so backup-prepare.sh needs exactly one line:
+#       sqlite_backup tandem /mnt/fast/tandem/habits.db
+#     sqlite_backup returns 0 for a MISSING source, so HABITS_DB is pinned below.
+#   - No secrets: the issuer, the client id and the JWKS URL are public, and a
+#     public client has no secret. So there is no env_file, secrets.sops.json
+#     or env.nix (a missing env file would abort the stack).
+
+services:
+  tandem:
+    # Nix-built (dockerTools), published to GHCR by the app repo's
+    # server-image workflow on a v<version> tag. The tag is BARE (no `v`), the
+    # crate version; tests/update-images.sh pins its digest.
+    image: ghcr.io/idanreed/tandem-server:0.1.0
+    container_name: tandem
+    # The image's own USER, restated. The image has no shell and no chown, so
+    # it cannot fix a bind source with the wrong owner: /mnt/fast/tandem must be
+    # 1000:1000 (nixos/stack-dirs.nix), or the first write fails and the
+    # container exits.
+    user: "1000:1000"
+    environment:
+      # Exact `iss` match, trailing slash included. The application slug is
+      # `tandem` (tandem-oidc.yaml); the app builds carry the same issuer.
+      - HABITS_OIDC_ISSUER=https://auth.idanreed.com/application/o/tandem/
+      # The provider's client_id, which Authentik puts in `aud`. A token from
+      # any other Authentik client fails here even though it carries the same
+      # signature.
+      - HABITS_OIDC_AUDIENCE=tandem
+      # Explicit rather than discovered: one fewer round trip at the first
+      # sync, and the one URL the egress allow-list exists for.
+      - HABITS_OIDC_JWKS_URL=https://auth.idanreed.com/application/o/tandem/jwks/
+      # Image defaults, pinned: backup-prepare.sh hardcodes the host-side twin
+      # of HABITS_DB, and the healthcheck probes HABITS_LISTEN.
+      - HABITS_DB=/data/habits.db
+      - HABITS_LISTEN=0.0.0.0:8080
+      # The dashboard's "today" (the server's tz database is compiled in, so the
+      # image needs no tzdata). The fleet's zone.
+      - HABITS_TZ=America/Chicago
+      # The dashboard's first weekday, as in the app's settings. Upstream's
+      # default.
+      - HABITS_FIRST_WEEKDAY=monday
+      # The default, pinned: the contract with the Caddyfile's (protected)
+      # copy_headers.
+      - HABITS_FORWARD_AUTH_HEADER=X-Authentik-Username
+      # Left at their defaults (docs/server.md): HABITS_MAX_BODY_BYTES 8 MiB,
+      # HABITS_JWT_LEEWAY_SECS 60, HABITS_JWKS_REFRESH_COOLDOWN_SECS 30,
+      # HABITS_JWKS_TTL_SECS 3600, RUST_LOG info.
+    volumes:
+      - /mnt/fast/tandem:/data
+    ports:
+      - '127.0.0.1:10310:8080'
+    # The JWKS lives under /application/o/, which the VPS also serves publicly,
+    # and the services VM resolves auth.idanreed.com to the public IP. The pin
+    # keeps the fetch on the tailnet (see the header). The image's glibc reads
+    # /etc/hosts before DNS, so this line wins over the public record.
+    extra_hosts:
+      - 'auth.idanreed.com:100.64.0.1'
+    healthcheck:
+      # The binary's own probe (no shell or curl in the image): GET /healthz on
+      # HABITS_LISTEN, 200 iff the database answers a query. Blind to Caddy and
+      # to Authentik; the gatus probes cover those.
+      test: ['CMD', 'habits-server', 'healthcheck']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped

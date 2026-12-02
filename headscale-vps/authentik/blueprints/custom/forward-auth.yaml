@@ -465,6 +465,38 @@ entries:
       policy_engine_mode: any
       meta_description: "Vaultwarden server administration panel (/admin only)"
 
+  # Tandem (stacks/tandem): the dashboard only
+  # Like Vaultwarden, the Caddy route protects every path EXCEPT a bearer API:
+  # /api/* and /healthz skip forward auth in the Caddyfile, not here (no
+  # skip_path_regex), so the carve-out lives in one place. external_host is
+  # the bare vhost; the outpost never sees the paths Caddy keeps from it.
+  # The application is `tandem-dashboard` because tandem-oidc.yaml's
+  # application, the apps' sign-in, holds the slug `tandem` (the issuer is
+  # built from it).
+  - model: authentik_providers_proxy.proxyprovider
+    id: tandem-provider
+    state: present
+    identifiers:
+      name: tandem
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      mode: forward_single
+      external_host: https://tandem.svc.idanreed.com
+      access_token_validity: hours=24
+
+  - model: authentik_core.application
+    id: tandem-app
+    state: present
+    identifiers:
+      slug: tandem-dashboard
+    attrs:
+      name: Tandem
+      provider: !KeyOf tandem-provider
+      policy_engine_mode: any
+      meta_launch_url: "https://tandem.svc.idanreed.com"
+      meta_description: "Habit tracker dashboard (tandem-users only)"
+
   # Notes/sync (stacks/notes-sync): syncthing GUI only
   # rmfakecloud is deliberately absent and must stay that way: the reMarkable is
   # a non-interactive JWT client and nearly all its routes are tablet paths, so
@@ -793,6 +825,7 @@ entries:
         - !KeyOf firefly-importer-provider
         - !KeyOf owl-provider
         - !KeyOf vaultwarden-provider
+        - !KeyOf tandem-provider
         - !KeyOf syncthing-provider
         - !KeyOf glance-provider
         - !KeyOf it-tools-provider
@@ -964,6 +997,20 @@ entries:
     identifiers:
       target: !KeyOf silverbullet-app
       group: !Find [authentik_core.group, [name, Admin]]
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+
+  # Tandem: both users' data on one page, so the dashboard admits exactly the
+  # group the apps' sign-in admits (tandem-oidc.yaml). tandem-users is
+  # declared in headscale-oidc.yaml, which this file already applies first.
+  - model: authentik_policies.policybinding
+    state: present
+    identifiers:
+      target: !KeyOf tandem-app
+      group: !Find [authentik_core.group, [name, tandem-users]]
       order: 0
     attrs:
       enabled: true

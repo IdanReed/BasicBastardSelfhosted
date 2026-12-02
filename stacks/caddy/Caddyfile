@@ -505,6 +505,52 @@
 		reverse_proxy localhost:10309
 	}
 
+	@tandem host tandem.svc.idanreed.com
+	handle @tandem {
+		# The habit tracker's sync server and dashboard (stacks/tandem,
+		# 10310). Two postures on one port, split by path, the vaultwarden
+		# shape:
+		#
+		#   /api/*, /healthz   NO forward auth. The phones POST
+		#                      /api/v1/sync with an Authentik bearer token
+		#                      (tandem-oidc.yaml) and treat a 302 as a failed
+		#                      sync, so forward auth here would silently stop
+		#                      every phone from syncing. The server verifies
+		#                      the JWT itself. /healthz answers "ok" and
+		#                      nothing else.
+		#   everything else    forward auth (forward-auth.yaml's `tandem`
+		#                      provider, bound to tandem-users). The dashboard
+		#                      TRUSTS X-Authentik-Username as the viewer.
+		#                      /static/* stays here: the server 401s it
+		#                      without the header anyway, and the browser
+		#                      already holds the outpost's cookie.
+		#
+		# 🚨 The header is the dashboard's whole authentication, so no
+		# request may reach the server carrying one the client wrote. On the
+		# protected branch forward_auth's copy_headers replaces it with the
+		# outpost's answer. On the bearer branch the server never reads it,
+		# but a path Caddy classifies as API while axum routes it elsewhere
+		# (Caddy's path matcher is case-insensitive, axum's is not) must not
+		# smuggle one in. The site-level `request_header -X-Authentik-*`
+		# already strips it; the line below repeats the strip so this
+		# branch's posture does not depend on a line far up this file.
+		# Without the header the server answers 401 on every dashboard
+		# route, so whatever slips past a matcher gets nothing.
+		#
+		# The outpost's callback (/outpost.goauthentik.io/*) falls to the
+		# protected branch, which is where forward_auth completes it.
+		@tandem-bearer path /api/* /healthz
+		handle @tandem-bearer {
+			request_header -X-Authentik-*
+			reverse_proxy localhost:10310
+		}
+
+		handle {
+			import protected
+			reverse_proxy localhost:10310
+		}
+	}
+
 	@windmill host windmill.svc.idanreed.com
 	handle @windmill {
 		# Forward auth, with Windmill's own login underneath: the six users

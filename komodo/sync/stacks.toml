@@ -595,6 +595,20 @@ config_files = [
 post_deploy = { command = "docker compose -p silverbullet restart silverbullet_gitsync" }
 
 [[stack]]
+name = "tandem"
+tags = ["gitops"]
+[stack.config]
+server = "Local"
+git_provider = "forgejo:3000"
+git_https = false
+git_account = "komodo"
+repo = "idan/BasicBastardSelfhosted"
+branch = "main"
+run_directory = "stacks/tandem"
+file_paths = ["compose.yaml"]
+webhook_enabled = false
+
+[[stack]]
 name = "tandoor"
 tags = ["gitops"]
 [stack.config]

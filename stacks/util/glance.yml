@@ -141,6 +141,8 @@ pages:
                     url: https://mealie.svc.idanreed.com
                   - title: wger
                     url: https://wger.svc.idanreed.com
+                  - title: Tandem
+                    url: https://tandem.svc.idanreed.com
 
               - title: Tools
                 links:

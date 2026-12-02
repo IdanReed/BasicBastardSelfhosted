@@ -1325,6 +1325,57 @@ endpoints:
     alerts:
       - type: ntfy
 
+  # Split by path like vaultwarden, so three probes. The dashboard half:
+  # forward auth answers first, so this measures Caddy, the cert and the
+  # outpost, not the app. A 200 here means the dashboard is OPEN to the
+  # tailnet: fix the route, never relax the condition.
+  - name: "tandem (path: caddy -> authentik outpost)"
+    group: "path"
+    url: "https://tandem.svc.idanreed.com/"
+    interval: 2m
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] == 302"
+      - "[CERTIFICATE_EXPIRATION] > 240h"
+
+    alerts:
+      - type: ntfy
+
+  # The API half, the phones' only route: an anonymous POST must reach the
+  # SERVER and be refused by its bearer check (401 with its own JSON). A 302
+  # means /api/* fell under forward auth and every phone's sync is failing
+  # without an error anyone sees. POST because GET on the route is 405.
+  - name: "tandem api (path: caddy -> service, bearer)"
+    group: "path"
+    url: "https://tandem.svc.idanreed.com/api/v1/sync"
+    method: "POST"
+    interval: 2m
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] == 401"
+      - "[BODY].error == unauthorized"
+      - "[CERTIFICATE_EXPIRATION] > 240h"
+
+    alerts:
+      - type: ntfy
+
+  # /healthz runs a database query, so 200 means a live listener over an
+  # openable habits.db. Blind to Authentik: the JWKS is fetched only when a
+  # phone syncs.
+  - name: "tandem (service)"
+    group: "service"
+    url: "http://127.0.0.1:10310/healthz"
+    interval: 1m
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY] == ok"
+    alerts:
+      - type: ntfy
+
   - name: "tandoor (path: caddy -> service)"
     group: "path"
     url: "https://tandoor.svc.idanreed.com/"
@@ -1351,9 +1402,10 @@ endpoints:
     alerts:
       - type: ntfy
 
-  # The one split vhost: Caddy wraps only /admin* in (protected), while `/`
-  # serves the web vault directly. So the outpost probe must hit /admin —
-  # `== 302` on `/` would be permanently DOWN against the vault's 200.
+  # A split vhost (tandem's is the inverse): Caddy wraps only /admin* in
+  # (protected), while `/` serves the web vault directly. So the outpost probe
+  # must hit /admin — `== 302` on `/` would be permanently DOWN against the
+  # vault's 200.
   - name: "vaultwarden (path: caddy -> authentik outpost)"
     group: "path"
     url: "https://vaultwarden.svc.idanreed.com/admin"
