@@ -194,7 +194,6 @@
             ./nixos-de/modules/nixos/printing.nix
             ./nixos-de/modules/nixos/netwatch.nix
             ./nixos-de/modules/nixos/llm.nix
-            ./nixos-de/modules/nixos/nopasswd-rebuild.nix
           ];
         };
       };
