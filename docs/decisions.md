@@ -96,14 +96,14 @@ on the reason.
   server.
 - **D-63 — Paperless AI runs on the desktop GPU, and waits for it.** Paperless
   3.x's own AI (the "Apply AI suggestions" workflow action, seeded by
-  `paperless-init`) names and tags every new document through `gemma4:12b` on
-  the desktop's Ollama, over the tailnet. Upstream drops the job when the
+  `paperless-init`) names and tags every new document through `gemma4-12b` on
+  the desktop's llama-server (behind llama-swap, OpenAI-compatible API), over
+  the tailnet. Upstream drops the job when the
   connection is refused and after three timeouts, so a document scanned
   while the desktop sleeps would never be tagged; `stacks/paperless/ai-defer.sh`
   patches the source at container start so an unreachable backend re-queues
-  the job every 5 minutes for up to 30 days. It also makes Paperless's
-  `think=False` reach Ollama, which llama-index drops — without it gemma4
-  reasons first, about 4x the tokens. The patch is pinned to the image
+  the job every 5 minutes for up to 30 days. gemma4's thinking is off at the
+  server (`--reasoning-budget 0`), not per request. The patch is pinned to the image
   version: bump Paperless only with `./tests/run.sh paperless` green, and
   drop the patch once upstream defers on its own. Rejected: CPU inference on
   the services VM (minutes per document on a shared box) and a hosted API

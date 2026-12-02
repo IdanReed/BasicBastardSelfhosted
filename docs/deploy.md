@@ -513,8 +513,8 @@ fresh Authentik database in front of a kept headscale database does this too
 
 **A scan was not named or tagged.** The AI waits for the desktop: `docker
 logs paperless 2>&1 | grep 'AI backend unreachable'` shows the job retrying
-every 5 minutes, and it lands within one interval of the desktop's Ollama
-answering. A job that gave up (30 days unreachable, or a model error —
+every 5 minutes, and it lands within one interval of the desktop's LLM
+(llama-swap, port 8012) answering. A job that gave up (30 days unreachable, or a model error —
 `giving up` or `apply_ai_suggestions ... raised` in that log) is run again
 from the UI: select the documents → Actions → Run workflow → "AI: name and
 tag". A scan that never reached Paperless: `journalctl -u scan-sftp` on the

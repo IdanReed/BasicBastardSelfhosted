@@ -1235,7 +1235,7 @@ deploy, so its tmpfiles rules exist.
 | `automation` | the Reolink camera-side setup and `FRIGATE_REOLINK_USER`/`PASSWORD` |
 | `beszel` | `USER_EMAIL` (your Authentik email) and `FILESYSTEM` (`findmnt -no SOURCE /` on the VM) before the first boot |
 | every OIDC stack | §14 — the VPS rebuild lands first |
-| `paperless` | nothing to boot. Its AI needs the desktop's Ollama (§19 step 11) — until then every new document waits for it, nothing fails — and the scanner is the section below |
+| `paperless` | nothing to boot. Its AI needs the desktop's LLM (§19 step 11) — until then every new document waits for it, nothing fails — and the scanner is the section below |
 | `gatus` | nothing — but it deploys in the same wave and pages for every endpoint still starting |
 
 ### The document scanner
@@ -1376,10 +1376,9 @@ Then Grafana → *Login attempts & bans (VPS)*: *VPS lines shipped* is non-zero.
    `sudo tailscale up --login-server=https://headscale.idanreed.com --accept-routes`
    → Authentik as **`idan`** → TOTP.
 10. **Monitors:** `niri msg outputs`, edit `nixos-de/modules/home/niri.nix`, `hms`.
-11. **Ollama (Paperless AI).** The switch that first brings
-    `modules/nixos/ollama.nix` needs the CUDA cache passed by hand — it is
-    only in `nix.conf` after that switch, and without it CUDA compiles for
-    hours:
+11. **The local LLM (Paperless AI, Finance).** The switch that first brings
+    `modules/nixos/llm.nix` needs the CUDA cache passed by hand — it is only
+    in `nix.conf` after that switch, and without it CUDA compiles for hours:
 
     ```bash
     sudo nixos-rebuild switch --flake .#desktop \
@@ -1387,16 +1386,19 @@ Then Grafana → *Login attempts & bans (VPS)*: *VPS lines shipped* is non-zero.
       --option extra-trusted-public-keys cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=
     ```
 
-    `ollama-model-loader` then pulls `gemma4:12b` (about 8 GB). Paperless
-    reaches it at the desktop's tailnet address, pinned in
-    `PAPERLESS_AI_LLM_ENDPOINT` (`stacks/paperless/compose.yaml`): if
-    `tailscale ip -4` is not `100.64.0.3` after joining, change it there.
+    The same switch fetches the pinned weights (`gemma-4-12b-it-Q6_K.gguf`,
+    about 10 GB, plus the vision projector) into the store; llama-swap loads
+    them on the first request and unloads them ten minutes after the last.
+    Paperless and Finance reach it at the desktop's tailnet address, pinned
+    in `PAPERLESS_AI_LLM_ENDPOINT` (`stacks/paperless/compose.yaml`) and
+    `FINANCE_LLM_BASE_URL` (`stacks/finance/compose.yaml`): if `tailscale ip
+    -4` is not `100.64.0.3` after joining, change it in both.
 
 **Verify:** `cd nixos-de && ./test.sh` is green; `ssh vps` and `ssh arcane-vm`
 work through the `/run/secrets/ssh/*` identities; a no-op `sopsedit
-nixos/secrets.sops.yaml` leaves `git diff` clean; `ollama list` shows
-`gemma4:12b`, and `ssh idan@10.0.0.3 docker exec paperless curl -fsS
-http://100.64.0.3:11434/api/version` answers.
+nixos/secrets.sops.yaml` leaves `git diff` clean; `curl -fsS
+localhost:8012/v1/models` lists `gemma4-12b`, and `ssh idan@10.0.0.3 docker
+exec paperless curl -fsS http://100.64.0.3:8012/v1/models` answers.
 
 ---
 

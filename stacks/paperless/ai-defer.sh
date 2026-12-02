@@ -4,21 +4,18 @@
 # as root before the image's /init, on every container start (a recreate is a
 # fresh filesystem, a restart finds it already applied).
 #
-# Why: the backend is Ollama on the desktop GPU, which is off or asleep most of
-# the day. Upstream (3.5.1) retries an AI job only on a *timeout*, three times
+# Why: the backend is llama-server on the desktop GPU (OpenAI-compatible API),
+# which is off or asleep most of the day. Upstream (3.5.1) retries an AI job only on a *timeout*, three times
 # over ~7 minutes; a refused connection is not retried at all. Either way a
 # document scanned while the desktop sleeps is never named or tagged.
 #
 # What changes, in the three files below:
 #   - a new LLMUnavailableError for "nothing answered": connection refused or
-#     reset, connect timeout, Ollama's 503 (queue full);
-#   - the Ollama client's connect timeout drops to 5s, so a sleeping desktop
-#     (whose tailnet address blackholes) holds a worker 5s, not the 300s
-#     request timeout;
-#   - the Ollama client is built with thinking=False: Paperless passes
-#     think=False per call, but llama-index sends `think` only when truthy
-#     (`kwargs.pop("think", None) or self.thinking`), so a thinking model
-#     (gemma4) reasons first — about 4x the tokens for the same answer;
+#     reset, connect timeout (openai's APIConnectionError; for the Ollama
+#     backend also its 503, queue full);
+#   - the client's connect timeout drops to 5s, so a sleeping desktop (whose
+#     tailnet address blackholes) holds a worker 5s, not the 300s request
+#     timeout;
 #   - the celery task re-queues itself every PAPERLESS_AI_DEFER_INTERVAL
 #     seconds (default 300) for up to PAPERLESS_AI_DEFER_MAX_HOURS (default
 #     168), as a retry of the SAME task id, so the task list shows one record
@@ -90,16 +87,6 @@ BBS_CONNECT_TIMEOUT: Final = 5.0
                         connect=BBS_CONNECT_TIMEOUT,
                     ),
                     transport=async_transport,
-'''),
-    ("paperless_ai/client.py",
-     '''            return Ollama(
-                model=self.settings.llm_model or "llama3.1",
-''',
-     '''            return Ollama(
-                model=self.settings.llm_model or "llama3.1",
-                # BBS ai-defer: the per-call think=False is dropped by
-                # llama-index unless the client itself says so.
-                thinking=False,
 '''),
     ("paperless_ai/client.py",
      '''        try:

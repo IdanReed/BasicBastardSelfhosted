@@ -55,17 +55,19 @@ services:
       # each instead of 32 / workers.
       - PAPERLESS_TASK_WORKERS=2
       - PAPERLESS_THREADS_PER_WORKER=4
-      # AI: Ollama on the desktop RTX 4090, over the tailnet (nixos-de
-      # modules/nixos/ollama.nix). The address is the desktop's tailnet IP, not
-      # its MagicDNS name: a failed lookup is a ValueError, which Paperless
+      # AI: llama-server (via llama-swap) on the desktop RTX 4090, over the
+      # tailnet (nixos-de modules/nixos/llm.nix), through the OpenAI-compatible
+      # API — Paperless asks for its answer as a tool call, which llama-server's
+      # jinja chat template serves. The address is the desktop's tailnet IP,
+      # not its MagicDNS name: a failed lookup is a ValueError, which Paperless
       # treats as bad config and drops the document instead of deferring it.
       # The "AI: name and tag" workflow (paperless-init.sh) runs it on every
       # new document; ai-defer.sh makes a job wait while the desktop is off.
       - PAPERLESS_AI_ENABLED=true
-      - PAPERLESS_AI_LLM_BACKEND=ollama
-      - PAPERLESS_AI_LLM_ENDPOINT=http://100.64.0.3:11434
-      - PAPERLESS_AI_LLM_MODEL=gemma4:12b
-      # The first call after the desktop wakes loads ~8 GB into VRAM.
+      - PAPERLESS_AI_LLM_BACKEND=openai-like
+      - PAPERLESS_AI_LLM_ENDPOINT=http://100.64.0.3:8012/v1
+      - PAPERLESS_AI_LLM_MODEL=gemma4-12b
+      # The first call after the desktop wakes loads ~10 GB into VRAM.
       - PAPERLESS_AI_LLM_REQUEST_TIMEOUT=300
       - PAPERLESS_AI_DEFER_INTERVAL=300
       - PAPERLESS_AI_DEFER_MAX_HOURS=720

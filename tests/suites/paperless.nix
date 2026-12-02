@@ -20,7 +20,7 @@
 #     and the file is consumed; a wrong key, a symlink and any other host are
 #     refused
 #   - the AI path: ai-defer.sh patches the 3.x source (the healthcheck gate),
-#     paperless-init seeds the workflow, and a `desktop` node plays Ollama —
+#     paperless-init seeds the workflow, and a `desktop` node plays the LLM —
 #     refusing, then blackholing (both must DEFER the job, never fail it),
 #     then answering a canned classification that lands on the document
 #
@@ -48,10 +48,12 @@
 }:
 
 let
-  # What the desktop's Ollama would answer: Paperless sends POST /api/chat with
-  # a JSON-schema `format` and think=false, and parses message.content as its
-  # DocumentClassifierSchema. Every request is appended to a log the test reads.
-  fakeOllama = pkgs.writeText "fake-ollama.py" ''
+  # What the desktop's llama-server would answer. Paperless's openai-like
+  # backend POSTs /v1/chat/completions with one tool (its
+  # DocumentClassifierSchema) and tool_choice "required", and reads the
+  # answer as that tool's call arguments. Every request is appended to a log
+  # the test reads.
+  fakeLlm = pkgs.writeText "fake-llm.py" ''
     import json
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -74,24 +76,40 @@ let
             self.wfile.write(body)
 
         def do_GET(self):
-            self.reply({"version": "0.0.0-fixture"})
+            self.reply({"object": "list", "data": [{"id": "gemma4-12b", "object": "model"}]})
 
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
             req = json.loads(self.rfile.read(length) or b"{}")
-            with open("/tmp/fake-ollama.jsonl", "a") as log:
+            with open("/tmp/fake-llm.jsonl", "a") as log:
                 log.write(json.dumps({"path": self.path, "body": req}) + "\n")
+            tools = req.get("tools") or [{"function": {"name": "DocumentClassifierSchema"}}]
             self.reply({
+                "id": "chatcmpl-fixture",
+                "object": "chat.completion",
+                "created": 0,
                 "model": req.get("model"),
-                "created_at": "2026-01-01T00:00:00Z",
-                "message": {"role": "assistant",
-                            "content": json.dumps(SUGGESTION)},
-                "done": True,
-                "done_reason": "stop",
+                "choices": [{
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [{
+                            "id": "call_fixture",
+                            "type": "function",
+                            "function": {
+                                "name": tools[0]["function"]["name"],
+                                "arguments": json.dumps(SUGGESTION),
+                            },
+                        }],
+                    },
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
             })
 
 
-    HTTPServer(("0.0.0.0", 11434), Handler).serve_forever()
+    HTTPServer(("0.0.0.0", 8012), Handler).serve_forever()
   '';
 
   stackImages = [
@@ -251,15 +269,15 @@ pkgs.testers.runNixOSTest {
         environment.systemPackages = [ pkgs.openssh ];
       };
 
-    # Plays the desktop: Ollama's port, with nothing behind it until the test
-    # "wakes" it by starting fake-ollama.
+    # Plays the desktop: llama-swap's port, with nothing behind it until the
+    # test "wakes" it by starting fake-llm.
     desktop =
       { pkgs, ... }:
       {
-        networking.firewall.allowedTCPPorts = [ 11434 ];
-        systemd.services.fake-ollama = {
-          description = "Canned Ollama /api/chat (test only)";
-          serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${fakeOllama}";
+        networking.firewall.allowedTCPPorts = [ 8012 ];
+        systemd.services.fake-llm = {
+          description = "Canned OpenAI-compatible /v1/chat/completions (test only)";
+          serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${fakeLlm}";
         };
       };
 
@@ -326,12 +344,12 @@ pkgs.testers.runNixOSTest {
         # tailnet address, and a deferred job retries every 15s, not 300s.
         services_vm.succeed(
             "sed -i "
-            "-e 's|http://100.64.0.3:11434|http://${nodes.desktop.networking.primaryIPAddress}:11434|' "
+            "-e 's|http://100.64.0.3:8012|http://${nodes.desktop.networking.primaryIPAddress}:8012|' "
             "-e 's|PAPERLESS_AI_DEFER_INTERVAL=300|PAPERLESS_AI_DEFER_INTERVAL=15|' "
             "/srv/stacks/paperless/compose.yaml"
         )
         services_vm.succeed(
-            "grep -q 'PAPERLESS_AI_LLM_ENDPOINT=http://${nodes.desktop.networking.primaryIPAddress}:11434' "
+            "grep -q 'PAPERLESS_AI_LLM_ENDPOINT=http://${nodes.desktop.networking.primaryIPAddress}:8012/v1' "
             "/srv/stacks/paperless/compose.yaml"
         )
         services_vm.succeed(
@@ -578,7 +596,7 @@ pkgs.testers.runNixOSTest {
             )
             # Dark: a sleeping desktop's address answers nothing, so this is
             # the 5s connect timeout, which must defer too.
-            desktop.succeed("iptables -I INPUT -p tcp --dport 11434 -j DROP")
+            desktop.succeed("iptables -I INPUT -p tcp --dport 8012 -j DROP")
             seen = ai_deferrals()
             services_vm.wait_until_succeeds(
                 LOGS + " | test $(grep -c 'AI backend unreachable, retrying document') -gt " + str(seen + 1),
@@ -595,9 +613,9 @@ pkgs.testers.runNixOSTest {
     # (k) The desktop wakes: the suggestion lands
     # -----------------------------------------------------------------------
     with subtest("once the desktop answers, the AI suggestion lands on the document"):
-        desktop.succeed("iptables -D INPUT -p tcp --dport 11434 -j DROP")
-        desktop.succeed("systemctl start fake-ollama.service")
-        desktop.wait_for_open_port(11434)
+        desktop.succeed("iptables -D INPUT -p tcp --dport 8012 -j DROP")
+        desktop.succeed("systemctl start fake-llm.service")
+        desktop.wait_for_open_port(8012)
         try:
             services_vm.wait_until_succeeds(
                 f"curl -sf --max-time 10 {AUTH} "
@@ -621,11 +639,16 @@ pkgs.testers.runNixOSTest {
         assert names("correspondents")[doc["correspondent"]] == "Fixture Utility Co", doc
         assert names("document_types")[doc["document_type"]] == "Bill", doc
         assert doc["created"].startswith("2026-10-14"), doc
-        # Paperless's side of the contract: structured output, no thinking.
+        # Paperless's side of the contract: the configured model, one tool
+        # whose parameters are its schema, and that tool required. (Thinking
+        # is off at the server: llm.nix's --reasoning-budget 0.)
         desktop.succeed(
-            "${pkgs.jq}/bin/jq -s -e 'map(select(.path == \"/api/chat\")) "
-            "| length > 0 and all(.body.think == false and (.body.format | type) == \"object\")' "
-            "/tmp/fake-ollama.jsonl"
+            "${pkgs.jq}/bin/jq -s -e 'map(select(.path == \"/v1/chat/completions\")) "
+            "| length > 0 and all(.body.model == \"gemma4-12b\" "
+            "and (.body.tools | length) == 1 "
+            "and (.body.tools[0].function.parameters | type) == \"object\" "
+            "and .body.tool_choice == \"required\")' "
+            "/tmp/fake-llm.jsonl"
         )
 
     # -----------------------------------------------------------------------
