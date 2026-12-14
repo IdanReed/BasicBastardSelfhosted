@@ -17,6 +17,10 @@
       # sudo. `sopsedit` (below) is the way in.
     };
 
+    # Local tools run from their own checkouts' release builds:
+    # pick (~/local/projects/pick, `nix develop -c cargo build --release`).
+    sessionPath = [ "$HOME/local/projects/pick/target/release" ];
+
     enableNixpkgsReleaseCheck = false;
   };
 
