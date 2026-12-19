@@ -345,16 +345,22 @@
     "d /mnt/fast/outline/data 0755 1001 1001 -"
     "d /mnt/fast/outline/pgdata 0700 70 70 -"
     # === paperless (bind sources in its compose.yaml) ===
-    # root:root for all five: the entrypoint runs as root, maps its
-    # `paperless` user onto USERMAP_UID/USERMAP_GID (1000 here) and chowns
-    # data/media/consume/export before dropping privileges, and the postgres
-    # image chowns pgdata itself.
+    # The Paperless entrypoint runs as root, maps its `paperless` user onto
+    # USERMAP_UID/USERMAP_GID (1000 here) and chowns data/media/consume/export
+    # before dropping privileges; postgres chowns pgdata itself. llm-ocr runs
+    # as `user: 1000:1000` with no chown, so its two are pre-owned: state/ is
+    # 0700, and scan-staging/ is 2775 — the scan drop's `scanner` account
+    # (group paperless, gid 1000, nixos/modules/scan-sftp.nix) writes into it
+    # and setgid keeps every upload group 1000, readable and deletable by
+    # llm-ocr.
     "d /mnt/fast/paperless 0755 root root -"
     "d /mnt/fast/paperless/consume 0755 1000 1000 -"
     "d /mnt/fast/paperless/data 0755 1000 1000 -"
     "d /mnt/fast/paperless/export 0755 1000 1000 -"
+    "d /mnt/fast/paperless/llm-ocr 0700 1000 1000 -"
     "d /mnt/fast/paperless/media 0755 1000 1000 -"
     "d /mnt/fast/paperless/pgdata 0700 70 70 -"
+    "d /mnt/fast/paperless/scan-staging 2775 1000 1000 -"
     # === penpot (bind sources in its compose.yaml) ===
     # assets/ is 1001:1001, the `penpot` user the backend image ends on: it
     # writes every upload there and nothing in it chowns. The frontend (also

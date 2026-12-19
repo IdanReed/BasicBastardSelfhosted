@@ -210,10 +210,14 @@ path with it.""",
 (uid 1001) and its entrypoint chowns nothing. Its Postgres chowns its own
 datadir, and redis deliberately has no volume at all.""",
     "paperless": """\
-root:root for all five: the entrypoint runs as root, maps its
-`paperless` user onto USERMAP_UID/USERMAP_GID (1000 here) and chowns
-data/media/consume/export before dropping privileges, and the postgres
-image chowns pgdata itself.""",
+The Paperless entrypoint runs as root, maps its `paperless` user onto
+USERMAP_UID/USERMAP_GID (1000 here) and chowns data/media/consume/export
+before dropping privileges; postgres chowns pgdata itself. llm-ocr runs
+as `user: 1000:1000` with no chown, so its two are pre-owned: state/ is
+0700, and scan-staging/ is 2775 — the scan drop's `scanner` account
+(group paperless, gid 1000, nixos/modules/scan-sftp.nix) writes into it
+and setgid keeps every upload group 1000, readable and deletable by
+llm-ocr.""",
     "penpot": """\
 assets/ is 1001:1001, the `penpot` user the backend image ends on: it
 writes every upload there and nothing in it chowns. The frontend (also
@@ -554,6 +558,8 @@ fast-volume plan.""",
     "/mnt/fast/paperless/data": {"owner": ("1000", "1000")},
     "/mnt/fast/paperless/export": {"owner": ("1000", "1000")},
     "/mnt/fast/paperless/media": {"owner": ("1000", "1000")},
+    "/mnt/fast/paperless/llm-ocr": {"mode": "0700", "owner": ("1000", "1000")},
+    "/mnt/fast/paperless/scan-staging": {"mode": "2775", "owner": ("1000", "1000")},
     # --- database data dirs ------------------------------------------
     # The engine's own uid, 0700: the entrypoint chowns a root-owned dir back
     # at every start anyway, but until then the files sit 0755 root:root.

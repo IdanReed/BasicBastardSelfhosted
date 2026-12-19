@@ -1241,8 +1241,9 @@ deploy, so its tmpfiles rules exist.
 ### The document scanner
 
 The Brother ADS-1700W uploads by SFTP to the scan drop on the services VM
-(`nixos/modules/scan-sftp.nix`, `10.0.0.3:10103`), and Paperless consumes
-from there. The drop admits one address and one key, both the scanner's.
+(`nixos/modules/scan-sftp.nix`, `10.0.0.3:10103`); llm-ocr takes each scan
+from there into Paperless, turned upright and transcribed by the desktop's
+model (D-64). The drop admits one address and one key, both the scanner's.
 
 1. **Reserve its address** on OPNsense: Services → ISC DHCPv4 → LAN → DHCP
    Static Mappings → **+**, the scanner's MAC → `10.0.0.4` (outside the
@@ -1267,13 +1268,22 @@ from there. The drop admits one address and one key, both the scanner's.
    | Auth. Method | Public Key — the client key pair from step 3 |
    | Server Public Key | the one imported in step 4 |
    | Store Directory | `inbox` |
-   | File Type | PDF (not searchable PDF — Paperless runs its own OCR) |
+   | File Type | PDF (not searchable PDF — the text comes from llm-ocr) |
    | Quality | 300 dpi; duplex and blank-page skip as wanted |
+   | Document Size | Auto — it turns on the scanner's Auto Deskew |
+
+6. **Optional — scan on insert.** Shortcuts → ▼ to the **Auto Start Scan**
+   page (shortcut 21, its own page) → **+** → Scan to FTP/SFTP/Network →
+   this profile → Save as Shortcut; then Settings → General Setup → Auto
+   Start Scan Mode → On. The toggle stays greyed out while slot 21 is empty.
 
 **Verify:** scan one page to that profile. On the VM, `journalctl -u scan-sftp`
-shows `Accepted publickey for scanner from 10.0.0.4`; the document is in
-Paperless within a minute, titled with its file name; with the desktop up, the
-title, tags and correspondent change within a few minutes. A failed key
+shows `Accepted publickey for scanner from 10.0.0.4`. With the desktop up,
+the document is in Paperless within a couple of minutes, upright, tagged
+`llm-ocr`, its text the model's and its title, tags and correspondent the
+AI's; with it off, it is there within a minute as `llm-ocr-pending` under its
+file name, and catches up once the desktop answers (`docker logs
+paperless_llm_ocr`). A failed key
 exchange in that journal is the firmware asking for an algorithm the drop
 does not offer: name it in the drop's `sshd_config`.
 

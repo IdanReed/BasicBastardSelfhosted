@@ -109,6 +109,25 @@ on the reason.
   the services VM (minutes per document on a shared box) and a hosted API
   (every document's text leaves the fleet). Embeddings stay off: they add
   desktop-dependent indexing paths, and the library starts empty.
+- **D-64 — Scans are read by the desktop's vision model, not Tesseract.**
+  The scan drop writes into a staging directory that Paperless does not
+  watch; `llm-ocr` (in the paperless stack) asks `gemma4-12b` which way up
+  each page is, transcribes the upright page, turns the PDF's pages to match
+  and uploads it with the transcription as its text. Rules it keeps:
+  - **Before Paperless, not after.** Turning a stored document makes a new
+    version, and a version's text comes from Tesseract and cannot be set
+    through the API — the transcription would be hidden under it.
+  - **One orientation answer is not trusted.** The model confuses the two
+    sideways cases; the page is turned by its answer and asked again until it
+    says upright (8/8 on handwritten and typed pages, each way round).
+  - **Greedy decoding; DRY only for a page that loops.** Greedy copied a
+    31-line statement exactly; llama.cpp's DRY sampler broke a handwriting
+    loop but changed 21 of those lines (2026 → 2016, 12.50 → 11.50).
+  - **The desktop being off holds nothing back.** The scan goes into Paperless
+    at once as `llm-ocr-pending` and is transcribed when the model answers;
+    only its PDF stays as scanned.
+  - **A scan is named once, from the transcription**: the AI workflow's
+    Document Added trigger skips both llm-ocr tags and llm-ocr runs it.
 
 ### Hosts
 

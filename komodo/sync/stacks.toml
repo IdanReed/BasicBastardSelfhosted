@@ -527,8 +527,9 @@ config_files = [
   { path = "../../secrets/shared.sops.json", requires = "Redeploy" },
   { path = "ai-defer.sh", services = ["paperless"], requires = "Restart" },
   { path = "paperless-init.sh", services = ["paperless-init"], requires = "Restart" },
+  { path = "llm-ocr.py", services = ["llm-ocr"], requires = "Restart" },
 ]
-post_deploy = { command = "docker compose -p paperless restart paperless" }
+post_deploy = { command = "docker compose -p paperless restart llm-ocr paperless" }
 
 [[stack]]
 name = "penpot"

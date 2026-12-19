@@ -24,7 +24,6 @@ services:
     volumes:
       - /mnt/fast/paperless/data:/usr/src/paperless/data
       - /mnt/fast/paperless/media:/usr/src/paperless/media
-      # consume/scanner/ is the scanner's SFTP drop (nixos/modules/scan-sftp.nix).
       - /mnt/fast/paperless/consume:/usr/src/paperless/consume
       - /mnt/fast/paperless/export:/usr/src/paperless/export
       - ./ai-defer.sh:/usr/src/ai-defer.sh:ro
@@ -48,8 +47,6 @@ services:
       - PAPERLESS_TIKA_ENDPOINT=http://tika:9998
       - PAPERLESS_TIME_ZONE=America/Chicago
       - PAPERLESS_OCR_LANGUAGE=eng
-      # The scanner writes into consume/scanner/, a subdirectory.
-      - PAPERLESS_CONSUMER_RECURSIVE=true
       # Two workers, so an AI job (or a deferred one probing a sleeping
       # desktop) never stalls consumption; the default is one. Four OCR threads
       # each instead of 32 / workers.
@@ -62,7 +59,8 @@ services:
       # not its MagicDNS name: a failed lookup is a ValueError, which Paperless
       # treats as bad config and drops the document instead of deferring it.
       # The "AI: name and tag" workflow (paperless-init.sh) runs it on every
-      # new document; ai-defer.sh makes a job wait while the desktop is off.
+      # new document except scans, which llm-ocr names after transcribing;
+      # ai-defer.sh makes a job wait while the desktop is off.
       - PAPERLESS_AI_ENABLED=true
       - PAPERLESS_AI_LLM_BACKEND=openai-like
       - PAPERLESS_AI_LLM_ENDPOINT=http://100.64.0.3:8012/v1
@@ -82,8 +80,8 @@ services:
       - PAPERLESS_URL=https://paperless.svc.idanreed.com
       # 3.x builds ALLOWED_HOSTS from PAPERLESS_URL plus `localhost` alone, and
       # 400s any other Host. Caddy passes the vhost name; these are the
-      # in-fleet callers that come direct: Gatus on 127.0.0.1:10100 and
-      # paperless-init on the compose network.
+      # in-fleet callers that come direct: Gatus on 127.0.0.1:10100, and
+      # paperless-init and llm-ocr on the compose network.
       - PAPERLESS_ALLOWED_HOSTS=127.0.0.1,paperless
       # OIDC
       # django-allauth, lazy discovery (first login), so no boot hazard; the
@@ -141,7 +139,39 @@ services:
       - --chromium-allow-list=file:///tmp/.*
     restart: unless-stopped
 
-  # Seeds the "AI: name and tag" workflow over the API, once (see the script).
+  # Scans in: upright and transcribed by the desktop's vision model before
+  # Paperless names them; the scanner's SFTP drop (nixos/modules/scan-sftp.nix)
+  # writes into scan-staging, which only this reads. The Paperless image,
+  # because it already carries pikepdf, Pillow, pdftoppm and httpx; uid 1000,
+  # the owner of everything it touches. See llm-ocr.py.
+  llm-ocr:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1
+    container_name: paperless_llm_ocr
+    entrypoint: ['python3', '/usr/src/llm-ocr.py']
+    user: '1000:1000'
+    depends_on:
+      paperless:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - /mnt/fast/paperless/scan-staging:/staging
+      - /mnt/fast/paperless/llm-ocr:/state
+      - ./llm-ocr.py:/usr/src/llm-ocr.py:ro
+    environment:
+      - LLM_OCR_BASE_URL=http://100.64.0.3:8012/v1
+      - LLM_OCR_MODEL=gemma4-12b
+    # PAPERLESS_ADMIN_USER/_PASSWORD, for the API.
+    env_file: /run/stack-env/paperless.env
+    # The loop touches this every pass; a stuck or dead loop turns it stale.
+    healthcheck:
+      test: ['CMD-SHELL', 'test -n "$$(find /state/.heartbeat -mmin -5 2>/dev/null)"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # Seeds the "AI: name and tag" workflow and llm-ocr's tags over the API.
   paperless-init:
     image: python:3.13-alpine
     container_name: paperless_init

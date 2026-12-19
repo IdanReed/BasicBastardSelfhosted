@@ -518,7 +518,17 @@ every 5 minutes, and it lands within one interval of the desktop's LLM
 `giving up` or `apply_ai_suggestions ... raised` in that log) is run again
 from the UI: select the documents → Actions → Run workflow → "AI: name and
 tag". A scan that never reached Paperless: `journalctl -u scan-sftp` on the
-VM, and the scanner's own error code ([bring-up.md](bring-up.md) §17).
+VM, and the scanner's own error code ([bring-up.md](bring-up.md) §17); one
+still in `/mnt/fast/paperless/scan-staging` means llm-ocr is not taking
+them — `docker logs paperless_llm_ocr`.
+
+**A scan still reads as Tesseract's text.** It is tagged `llm-ocr-pending`
+and waits for the desktop; llm-ocr transcribes up to 25 of those per pass
+while the model answers. After three failed attempts it drops the tag and
+names the document from Tesseract's text. To have any document transcribed —
+an upload, an old scan — give it the `llm-ocr-pending` tag. A page whose
+transcription ends `[transcription cut off]` looped under both decodings;
+its text up to the loop is kept.
 
 **GPU work** (Jellyfin QSV, Frigate OpenVINO, Immich ML) runs on CPU until the
 Arc A380 passthrough lands; that is expected, not a fault.

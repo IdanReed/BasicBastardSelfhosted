@@ -1,8 +1,9 @@
 # Scanner drop
-# The Brother ADS-1700W scans straight into Paperless by SFTP: a second sshd,
-# on the LAN only, that does nothing but accept uploads into
-# /mnt/fast/paperless/consume/scanner/, which Paperless consumes (recursive
-# consumer, stacks/paperless/compose.yaml).
+# The Brother ADS-1700W scans into Paperless by SFTP: a second sshd, on the
+# LAN only, that does nothing but accept uploads into
+# /mnt/fast/paperless/scan-staging/. llm-ocr (stacks/paperless/compose.yaml)
+# takes them from there into Paperless, upright and transcribed; the
+# directory, its owner and its setgid bit are nixos/stack-dirs.nix's.
 #
 # A second daemon, not a Match block in the admin sshd: the scanner's firmware
 # needs SHA-1 algorithms (ssh-rsa signatures, diffie-hellman-group14-sha1),
@@ -21,8 +22,8 @@
 # nothing else.
 #
 # Inside the chroot the account sees one directory, /inbox. Symlinks and hard
-# links are refused: Paperless would follow one to a file inside its own
-# container.
+# links are refused: the reader on the other side would follow one to a file
+# inside its own container.
 {
   config,
   lib,
@@ -38,7 +39,7 @@ let
 
   port = 10103;
   chroot = "/var/lib/scan-sftp";
-  inbox = "/mnt/fast/paperless/consume/scanner";
+  inbox = "/mnt/fast/paperless/scan-staging";
   hostKey = config.sops.secrets.SCAN_SFTP_HOST_KEY.path;
 
   # A copied file under /etc, never a store path: StrictModes refuses a key
@@ -115,8 +116,8 @@ in
       '';
     };
 
-    # gid 1000 is the paperless container's USERMAP_GID: the scanner's
-    # uploads land group-owned by it, so Paperless can read and delete them.
+    # gid 1000 is the paperless stack's uid/gid: the scanner's uploads land
+    # group-owned by it (staging is setgid), so llm-ocr can take them.
     users.groups.paperless.gid = 1000;
     users.users.scanner = {
       isSystemUser = true;
@@ -129,9 +130,6 @@ in
       # way up; inbox/ is only the bind-mount point.
       "d ${chroot} 0755 root root -"
       "d ${chroot}/inbox 0755 root root -"
-      # setgid, so every upload is group paperless. Paperless re-chowns the
-      # consume tree to 1000:1000 on each start, which leaves this as it is.
-      "d ${inbox} 2775 1000 1000 -"
     ];
 
     networking.firewall.extraCommands = ''
@@ -158,7 +156,9 @@ in
         ExecStart = "${pkgs.openssh}/bin/sshd -D -e -f ${sshdConfig}";
         RuntimeDirectory = "scan-sftp";
         RuntimeDirectoryMode = "0755";
-        BindPaths = [ "${inbox}:${chroot}/inbox" ];
+        # `-`: a host without the stack's directories (the test VMs that do
+        # not import stack-dirs.nix) still starts; the drop is just shut.
+        BindPaths = [ "-${inbox}:${chroot}/inbox" ];
         Restart = "on-failure";
         RestartSec = 10;
       };

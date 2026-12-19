@@ -19,6 +19,10 @@
 #     diffie-hellman-group14-sha1) against the host key from the sops fixture,
 #     and the file is consumed; a wrong key, a symlink and any other host are
 #     refused
+#   - llm-ocr: a scanned PDF made while the "desktop" is dark goes in as
+#     `llm-ocr-pending` and is transcribed and named once it answers; one made
+#     while it answers is uploaded turned upright (the stored original's
+#     /Rotate) with the model's text, and named from it
 #   - the AI path: ai-defer.sh patches the 3.x source (the healthcheck gate),
 #     paperless-init seeds the workflow, and a `desktop` node plays the LLM —
 #     refusing, then blackholing (both must DEFER the job, never fail it),
@@ -64,6 +68,8 @@ let
         "document_types": ["Bill"],
         "dates": ["2026-10-14"],
     }
+    TRANSCRIPTION = "LLM transcription fixture: P1 Induced Matching"
+    orientation_calls = 0
 
 
     class Handler(BaseHTTPRequestHandler):
@@ -83,7 +89,25 @@ let
             req = json.loads(self.rfile.read(length) or b"{}")
             with open("/tmp/fake-llm.jsonl", "a") as log:
                 log.write(json.dumps({"path": self.path, "body": req}) + "\n")
-            tools = req.get("tools") or [{"function": {"name": "DocumentClassifierSchema"}}]
+            fmt = (req.get("response_format") or {}).get("json_schema", {})
+            if not req.get("tools"):
+                # llm-ocr: which way up (every page reads upside down once,
+                # then upright), or the page's text.
+                global orientation_calls
+                if fmt.get("name") == "orientation":
+                    orientation_calls += 1
+                    content = json.dumps({"rotation": 180 if orientation_calls % 2 else 0})
+                else:
+                    content = TRANSCRIPTION
+                self.reply({
+                    "id": "chatcmpl-fixture", "object": "chat.completion",
+                    "created": 0, "model": req.get("model"),
+                    "choices": [{"index": 0, "finish_reason": "stop",
+                                 "message": {"role": "assistant", "content": content}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                })
+                return
+            tools = req.get("tools")
             self.reply({
                 "id": "chatcmpl-fixture",
                 "object": "chat.completion",
@@ -110,6 +134,18 @@ let
 
 
     HTTPServer(("0.0.0.0", 8012), Handler).serve_forever()
+  '';
+
+  # One scanned page as an image-only PDF, turned by argv[3] degrees
+  # counter-clockwise (180 = fed upside down).
+  makeScan = pkgs.writeText "make-scan.py" ''
+    import sys
+    from PIL import Image, ImageDraw, ImageFont
+
+    text, out, turn = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    page = Image.new("RGB", (1275, 1650), "white")
+    ImageDraw.Draw(page).text((100, 200), text, font=ImageFont.load_default(size=48), fill="black")
+    page.rotate(turn, expand=True).save(out, "PDF", resolution=150)
   '';
 
   stackImages = [
@@ -230,7 +266,14 @@ pkgs.testers.runNixOSTest {
           "d /mnt/fast/paperless/consume 0755 root root -"
           "d /mnt/fast/paperless/export 0755 root root -"
           "d /mnt/fast/paperless/pgdata 0755 root root -"
-        ];
+        ]
+        # llm-ocr's staging and state: uid 1000 with no chown, so the owner
+        # and mode under test are the generated ones, not a copy.
+        ++ lib.filter (
+          r:
+          lib.hasInfix "/mnt/fast/paperless/scan-staging " r
+          || lib.hasInfix "/mnt/fast/paperless/llm-ocr " r
+        ) (import ../../nixos/stack-dirs.nix).systemd.tmpfiles.rules;
 
         # Populate /srv before anything reads it.
         systemd.services.seed-srv = {
@@ -266,7 +309,10 @@ pkgs.testers.runNixOSTest {
     scanner =
       { pkgs, ... }:
       {
-        environment.systemPackages = [ pkgs.openssh ];
+        environment.systemPackages = [
+          pkgs.openssh
+          (pkgs.python3.withPackages (p: [ p.pillow ]))
+        ];
       };
 
     # Plays the desktop: llama-swap's port, with nothing behind it until the
@@ -304,6 +350,8 @@ pkgs.testers.runNixOSTest {
             ("db logs", "docker logs paperless_db 2>&1 | tail -20"),
             ("redis logs", "docker logs paperless_redis 2>&1 | tail -20"),
             ("init logs", "docker logs paperless_init 2>&1 | tail -20"),
+            ("llm-ocr logs", "docker logs paperless_llm_ocr 2>&1 | tail -40"),
+            ("scan-staging", "ls -la /mnt/fast/paperless/scan-staging /mnt/fast/paperless/llm-ocr"),
             ("scan-sftp", "journalctl -u scan-sftp --no-pager | tail -30"),
             ("AI lines", "docker logs paperless 2>&1 | grep -iE 'ai-defer|AI backend|apply_ai' | tail -30"),
             ("disk/mem", "df -h /var/lib/docker /mnt/fast; free -m"),
@@ -363,7 +411,7 @@ pkgs.testers.runNixOSTest {
             services_vm.succeed(
                 "docker compose -f /srv/stacks/paperless/compose.yaml "
                 "-p paperless up -d --wait --wait-timeout 600 "
-                "paperless db redis tika gotenberg",
+                "paperless db redis tika gotenberg llm-ocr",
                 timeout=700,
             )
         except Exception:
@@ -374,7 +422,7 @@ pkgs.testers.runNixOSTest {
             "docker ps --filter status=running --format '{{.Names}}'"
         ).split()
         for name in ["paperless", "paperless_db", "paperless_redis",
-                     "paperless_tika", "paperless_gotenberg"]:
+                     "paperless_tika", "paperless_gotenberg", "paperless_llm_ocr"]:
             assert name in running, f"{name} is not running; running: {running!r}"
 
     # -----------------------------------------------------------------------
@@ -491,12 +539,21 @@ pkgs.testers.runNixOSTest {
             LOGS + " | grep -c 'AI backend unreachable, retrying document' || true"
         ).strip() or "0")
 
-    def scan_doc():
+    def doc_named(name):
         docs = json.loads(services_vm.succeed(
             f"curl -sf --max-time 15 {AUTH} "
             "'http://127.0.0.1:10100/api/documents/?page_size=100'"
         ))["results"]
-        return next(d for d in docs if d["original_file_name"] == "scan-fixture.txt")
+        return next((d for d in docs if d["original_file_name"] == name), None)
+
+    def scan_doc():
+        return doc_named("scan-fixture.txt")
+
+    def tag_id(name):
+        tags = json.loads(services_vm.succeed(
+            f"curl -sf --max-time 15 {AUTH} 'http://127.0.0.1:10100/api/tags/?page_size=100'"
+        ))["results"]
+        return next(t["id"] for t in tags if t["name"] == name)
 
     # -----------------------------------------------------------------------
     # (h) ai-defer and the seeded workflow
@@ -523,6 +580,9 @@ pkgs.testers.runNixOSTest {
         triggers = {tr["type"]: tr for tr in workflows[0]["triggers"]}
         assert sorted(triggers) == [2, 5], triggers  # Document Added, Manual
         assert sorted(triggers[2]["sources"]) == [1, 2, 3, 4], triggers
+        # Scans are named by llm-ocr after transcribing, never on arrival.
+        llm_tags = sorted([tag_id("llm-ocr"), tag_id("llm-ocr-pending")])
+        assert sorted(triggers[2]["filter_has_not_tags"]) == llm_tags, triggers
 
         # A second run finds it and leaves it alone.
         services_vm.succeed(PAPERLESS + " up -d paperless-init")
@@ -569,8 +629,9 @@ pkgs.testers.runNixOSTest {
         except Exception:
             paperless_diag(services_vm)
             raise
-        # Consumed means removed from the drop.
-        services_vm.succeed("test -z \"$(ls -A /mnt/fast/paperless/consume/scanner)\"")
+        # Taken means removed from the drop.
+        services_vm.wait_until_succeeds(
+            "test -z \"$(ls -A /mnt/fast/paperless/scan-staging)\"", timeout=120)
 
     with subtest("the scan drop refuses symlinks, other keys and other hosts"):
         scanner.fail(
@@ -609,6 +670,30 @@ pkgs.testers.runNixOSTest {
         doc = scan_doc()
         assert doc["title"] == "scan-fixture", f"AI applied while the desktop was off: {doc}"
 
+    with subtest("a scan made while the desktop is dark goes in as llm-ocr-pending"):
+        scanner.succeed(
+            "python3 ${makeScan} 'Handwritten fixture page' /tmp/handwritten-fixture.pdf 0"
+        )
+        scanner.succeed(
+            "echo 'put /tmp/handwritten-fixture.pdf inbox/handwritten-fixture.pdf' "
+            f"| {SFTP} -i /root/scan-key -b - scanner@services-vm"
+        )
+        try:
+            # In Paperless now, not held back for the desktop.
+            services_vm.wait_until_succeeds(
+                f"curl -sf --max-time 10 {AUTH} "
+                "'http://127.0.0.1:10100/api/documents/?page_size=100' "
+                "| jq -e '.results[] | select(.original_file_name == \"handwritten-fixture.pdf\")'",
+                timeout=600,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        doc = doc_named("handwritten-fixture.pdf")
+        assert tag_id("llm-ocr-pending") in doc["tags"], doc
+        # Not named on arrival: that waits for the transcription.
+        assert doc["title"] == "handwritten-fixture", doc
+
     # -----------------------------------------------------------------------
     # (k) The desktop wakes: the suggestion lands
     # -----------------------------------------------------------------------
@@ -639,15 +724,73 @@ pkgs.testers.runNixOSTest {
         assert names("correspondents")[doc["correspondent"]] == "Fixture Utility Co", doc
         assert names("document_types")[doc["document_type"]] == "Bill", doc
         assert doc["created"].startswith("2026-10-14"), doc
+
+        # The pending scan: transcribed, re-tagged, then named from the text.
+        try:
+            services_vm.wait_until_succeeds(
+                f"curl -sf --max-time 10 {AUTH} "
+                "'http://127.0.0.1:10100/api/documents/?page_size=100' "
+                "| jq -e '.results[] | select(.original_file_name == \"handwritten-fixture.pdf\") "
+                "| .title == \"Scan drop AI fixture title\"'",
+                timeout=300,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        doc = doc_named("handwritten-fixture.pdf")
+        assert doc["content"].startswith("LLM transcription fixture"), doc
+        assert tag_id("llm-ocr") in doc["tags"] and tag_id("llm-ocr-pending") not in doc["tags"], doc
         # Paperless's side of the contract: the configured model, one tool
         # whose parameters are its schema, and that tool required. (Thinking
         # is off at the server: llm.nix's --reasoning-budget 0.)
         desktop.succeed(
-            "${pkgs.jq}/bin/jq -s -e 'map(select(.path == \"/v1/chat/completions\")) "
+            "${pkgs.jq}/bin/jq -s -e 'map(select(.path == \"/v1/chat/completions\" and .body.tools != null)) "
             "| length > 0 and all(.body.model == \"gemma4-12b\" "
             "and (.body.tools | length) == 1 "
             "and (.body.tools[0].function.parameters | type) == \"object\" "
             "and .body.tool_choice == \"required\")' "
+            "/tmp/fake-llm.jsonl"
+        )
+
+    with subtest("a scan made while the desktop answers arrives upright, with the model's text"):
+        # Fed upside down.
+        scanner.succeed(
+            "python3 ${makeScan} 'Upside down fixture page' /tmp/upside-down.pdf 180"
+        )
+        scanner.succeed(
+            "echo 'put /tmp/upside-down.pdf inbox/upside-down.pdf' "
+            f"| {SFTP} -i /root/scan-key -b - scanner@services-vm"
+        )
+        try:
+            services_vm.wait_until_succeeds(
+                f"curl -sf --max-time 10 {AUTH} "
+                "'http://127.0.0.1:10100/api/documents/?page_size=100' "
+                "| jq -e '.results[] | select(.original_file_name == \"upside-down.pdf\") "
+                "| .title == \"Scan drop AI fixture title\"'",
+                timeout=600,
+            )
+        except Exception:
+            paperless_diag(services_vm)
+            raise
+        doc = doc_named("upside-down.pdf")
+        assert doc["content"].startswith("LLM transcription fixture"), doc
+        assert tag_id("llm-ocr") in doc["tags"], doc
+        # The stored original carries the turn the model asked for.
+        rotate = services_vm.succeed(
+            f"curl -sf --max-time 30 {AUTH} "
+            f"'http://127.0.0.1:10100/api/documents/{doc['id']}/download/?original=true' "
+            "| docker exec -i paperless_llm_ocr python3 -c "
+            "'import io, sys, pikepdf; "
+            "print([int(p.obj.get(\"/Rotate\", 0)) for p in pikepdf.open(io.BytesIO(sys.stdin.buffer.read())).pages])'"
+        ).strip()
+        assert rotate == "[180]", f"stored original /Rotate: {rotate}"
+        # llm-ocr's side of the contract: an image, an orientation schema,
+        # greedy decoding with a token cap for the text.
+        desktop.succeed(
+            "${pkgs.jq}/bin/jq -s -e 'map(select(.body.tools == null)) "
+            "| (map(select(.body.response_format.json_schema.name == \"orientation\")) | length) >= 4 "
+            "and all(.body.messages[0].content[1].type == \"image_url\" and .body.temperature == 0) "
+            "and (map(select(.body.response_format == null)) | all(.body.max_tokens == 3072))' "
             "/tmp/fake-llm.jsonl"
         )
 
