@@ -532,7 +532,9 @@ in
       desktopDeclared =
         map (n: "ssh/${n}") (lib.attrNames (import (repo + "/nixos-de/ssh-identities.nix")))
         ++ lib.attrNames
-          (import (repo + "/nixos-de/modules/nixos/work-vpn.nix") { inherit lib; }).sops.secrets;
+          (import (repo + "/nixos-de/modules/nixos/work-vpn.nix") { inherit lib; }).sops.secrets
+        ++ lib.attrNames
+          (import (repo + "/nixos-de/modules/nixos/idun.nix") { inherit lib; }).sops.secrets;
 
       # secrets/shared.sops.json, read by both hosts: the real key set and the
       # fixture's must agree, or a suite renders an env the host cannot.

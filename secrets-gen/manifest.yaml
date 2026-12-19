@@ -264,6 +264,10 @@ secrets:
       - { file: nixos-de/secrets.sops.yaml, key: workvpn/rdp_host }
       - { file: nixos-de/secrets.sops.yaml, key: workvpn/rdp_user }
       - { file: nixos-de/secrets.sops.yaml, key: workvpn/rdp_domain }
+  - name: de/idun/mcp-token
+    class: pull
+    note: "Idun → Settings → API tokens and MCP → AI assistants; a plain API token is refused by /api/mcp"
+    targets: [{ file: nixos-de/secrets.sops.yaml, key: idun/mcp-token }]
 
   # --- komodo/secrets.sops.json (deploy plane) -------------------------------------
   - name: komodo/KOMODO_INIT_ADMIN_PASSWORD

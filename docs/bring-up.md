@@ -468,7 +468,7 @@ placeholder ~40.
 | `nixos/secrets.sops.yaml` | yaml | `TAILSCALE_AUTH_KEY` (pull, §8) · `BACKUP_VPS_SSH_KEY`, `BACKUP_STORAGEBOX_SSH_KEY` (derived) · `RENOVATE_TOKEN`, `FORGEJO_RUNNER_TOKEN` (pull, §12) |
 | `headscale-vps/secrets.sops.yaml` | yaml | `TAILSCALE_AUTH_KEY` (pull, §8) · Authentik's `PG_PASS`, `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_BOOTSTRAP_PASSWORD`, `AUTHENTIK_BOOTSTRAP_TOKEN` · `HEADSCALE_OIDC_CLIENT_SECRET` |
 | `secrets/shared.sops.json` | json | read by **both** hosts: every app's OIDC client secret (Authentik's blueprints on the VPS, each app's `env.nix` on the VM) · `IDAN_INITIAL_PASSWORD` · `VLOGS_INGEST_TOKEN` (§18) · `JELLYFIN_LDAP_BIND_PASSWORD`, `LDAP_OUTPOST_TOKEN` (§14) |
-| `nixos-de/secrets.sops.yaml` | yaml | `ssh/<name>` per desktop identity (derived) · `workvpn/*` (config) |
+| `nixos-de/secrets.sops.yaml` | yaml | `ssh/<name>` per desktop identity (derived) · `workvpn/*` (config) · `idun/mcp-token` (pull: an Idun AI-assistant token) |
 | `komodo/secrets.sops.json` | json | `KOMODO_INIT_ADMIN_{USERNAME,PASSWORD}`, `KOMODO_JWT_SECRET`, `KOMODO_WEBHOOK_SECRET`, `KOMODO_DATABASE_PASSWORD` (hex — it rides a `postgres://` URL) · `KOMODO_GIT_TOKEN` (pull, §11; in no manifest entry, so neither `sopsgen` nor `deploy-check` reports it) |
 | `forgejo/secrets.sops.json` | json | nothing stored: its OIDC secret is built from the shared file (`forgejo/env.nix`) |
 | `stacks/caddy/secrets.sops.json` | json | `TAILNET_IP` (config) · `CLOUDFLARE_API_TOKEN` (pull). `VLOGS_INGEST_TOKEN` is built |

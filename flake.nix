@@ -194,6 +194,7 @@
             ./nixos-de/modules/nixos/printing.nix
             ./nixos-de/modules/nixos/netwatch.nix
             ./nixos-de/modules/nixos/llm.nix
+            ./nixos-de/modules/nixos/idun.nix
           ];
         };
       };
@@ -228,6 +229,7 @@
           ./nixos-de/modules/home/herdr.nix
           ./nixos-de/modules/home/hourglass.nix
           ./nixos-de/modules/home/claude-browser-login.nix
+          ./nixos-de/modules/home/idun.nix
         ];
       };
 
