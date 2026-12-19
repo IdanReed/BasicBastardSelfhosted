@@ -267,13 +267,13 @@
     finalImageName = "ghcr.io/idanreed/caddy-cloudflare";
     finalImageTag = "2.11.2-cf0.2.4";
   };
-  "ghcr_io_idanreed_idun_0_17_0-1" = {
-    composeRef = "ghcr.io/idanreed/idun:0.17.0-1";
+  "ghcr_io_idanreed_idun_0_17_0-2" = {
+    composeRef = "ghcr.io/idanreed/idun:0.17.0-2";
     imageName = "ghcr.io/idanreed/idun";
-    imageDigest = "sha256:1af335785940db71d06d9c5236c4a37bf039bc2f78503096e5a285b428af283c";
-    hash = "sha256-95fAlv9eBNFK1LKCHSVjzKgxH4QLP2/xKQvCJs/yRA4=";
+    imageDigest = "sha256:f0570e2483e0c83c8a826f9a35967947800016744dfc1400045eb36ad7c6f2e4";
+    hash = "sha256-4afVdPAoXUP8oEZ1rnxOgVbphUz7LFAQ7qiwnNNvRFY=";
     finalImageName = "ghcr.io/idanreed/idun";
-    finalImageTag = "0.17.0-1";
+    finalImageTag = "0.17.0-2";
   };
   "ghcr_io_idanreed_ratio-manager_0_1_2" = {
     composeRef = "ghcr.io/idanreed/ratio-manager:0.1.2";

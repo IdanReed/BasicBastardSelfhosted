@@ -190,6 +190,12 @@ secrets:
     note: "API token of the LDAP outpost on the services VM; Authentik creates it (blueprint), the outpost container presents it"
     targets:
       - { file: secrets/shared.sops.json, key: LDAP_OUTPOST_TOKEN }
+  - name: idun/oidc
+    class: generate
+    recipe: hex:64
+    note: "one value in secrets/shared.sops.json; the VPS (Authentik / log shipper) and the services VM (the app's env.nix) both read it"
+    targets:
+      - { file: secrets/shared.sops.json, key: IDUN_OIDC_CLIENT_SECRET }
   - name: immich/oidc
     class: generate
     recipe: hex:64

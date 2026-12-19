@@ -44,14 +44,13 @@ username afterwards (the tenant defaults, pinned by the authentik suite).
 
 | Service | On first login |
 |---|---|
-| OIDC apps (Immich, Paperless, Kavita, Audiobookshelf, Outline, BookStack, Homebox, Karakeep, Dawarich, Ghostfolio, Tandoor, Mealie, Excalidraw, Forgejo, DocSpace) | "Sign in with Authentik" creates a normal, non-admin account |
+| OIDC apps (Immich, Paperless, Kavita, Audiobookshelf, Outline, BookStack, Homebox, Karakeep, Dawarich, Ghostfolio, Tandoor, Mealie, Excalidraw, Forgejo, DocSpace, Idun) | "Sign in with Authentik" creates a normal, non-admin account |
 | Everyday forward-auth apps (BentoPDF, Mazanoke, IT-Tools, Glance, Shelfmark, Frigate as `viewer`, Firefly III, Owl, Wger) | reachable after the Authentik login |
 | Jellyfin, Seerr | their Authentik username and password through the LDAP outpost (no TOTP — LDAP cannot prompt); Seerr follows Jellyfin |
 | Vaultwarden | SSO login, then they set a **master password** in the web vault — it is the vault key, and Authentik can never reset it |
 | Windmill, Wger | nothing until added: one roster line in `stacks/windmill/windmill-init.sh` (`(email, None, False, SSO_PROVIDER)`) or `stacks/wger/wger-init.py` (`(username, email, False)`), then push |
 | Actual | nothing until an admin adds them in the client's user directory (the `userName` is their Authentik username) |
 | Tandem | nothing until added to the `tandem-users` group (Authentik → Directory → Groups → `tandem-users` → Users → Add existing user). Then the phone app's sign-in and the dashboard both work; their habits sync to their own account, and the dashboard shows both members' habits |
-| Idun | signs up on its own page (any email and password; no SSO and no invitation needed). Accounts are isolated: nobody sees another's tasks |
 | Admin-only apps — the admin tools (Komodo, Grafana, Beszel, Gatus, Backrest, Windmill, Radarr, Sonarr, Prowlarr, Bazarr, Profilarr, Cleanuparr, Bitmagnet, the Firefly importer, Vaultwarden `/admin`) and idan's single-user apps (Syncthing, SilverBullet, Grist, Penpot) | refused — those applications are bound to `Admin` |
 
 ⚠ **Before the first invitation:**
@@ -110,7 +109,7 @@ outside it.
 | Vaultwarden | `/admin` behind `ADMIN_TOKEN` (sops) and forward auth; users have no admin role | yes | — |
 | Wealthfolio | one password, `WF_AUTH_PASSWORD_HASH` | yes | — |
 | Tandem | no admin role: the two users are peers, and idan is in `tandem-users` (`headscale-oidc.yaml`) | yes | — |
-| Idun | no admin role: every account is a peer, and idan's is an ordinary sign-up | no | sign up at `idun.svc.idanreed.com` |
+| Idun | no admin role: every account is a peer, and idan's is an ordinary "Continue with Authentik" sign-in | yes | — |
 | Backrest | seeded user `admin` with idan's password, behind forward auth | yes | — |
 | qBittorrent, Syncthing, SilverBullet | one seeded login each, idan's | yes | — |
 | Paperless-ngx | — | no | grant superuser to the SSO `idan` in `/admin` ([for-shame.md](for-shame.md)) |

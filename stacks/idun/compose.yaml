@@ -6,17 +6,23 @@
 # One container: the Bun server serves the built web app, the sync WebSocket
 # and the HTTP API (/api/v1, Scalar docs at /api/docs) on one port.
 #
-# Auth is the app's own accounts (email + password; API tokens per space).
-# There is no generic OIDC: the one SSO path is Google sign-in, hardcoded to
-# Google's endpoints, and it stays off (no WBD_GOOGLE_*). Forward auth would
-# guard nothing: sign-up, login and all data go through /api/*, which the
-# desktop app, the API tokens and an installed PWA's background sync reach
-# without an Authentik cookie. So:
-#   - Registration is open to whoever reaches the vhost, which is the tailnet's
-#     members. Accounts are isolated (no shared spaces) and there is no admin
-#     role.
-#   - No email provider (WBD_EMAIL_*), so no verification and no password
+# Auth: "Continue with Authentik" through the fork's generic OIDC
+# (idun-oidc.yaml, a confidential client; the secret is IDUN_OIDC_CLIENT_SECRET
+# from secrets/shared.sops.json, built into the env by env.nix). The first
+# Authentik sign-in creates an account; an existing password account with the
+# same email links it once from Account settings. The app's own accounts stay
+# underneath (email + password; API tokens per space). No forward auth:
+# sign-up, login and all data go through /api/*, which the desktop app, the API
+# tokens and an installed PWA's background sync reach without an Authentik
+# cookie.
+#   - Password sign-up is still open to whoever reaches the vhost (the
+#     tailnet's members); the app has no knob to close it. Accounts are
+#     isolated (no shared spaces) and there is no admin role.
+#   - No email provider (WBD_EMAIL_*), so no verification email and no password
 #     reset.
+#   - Boot never calls Authentik: discovery runs at the first sign-in and is
+#     retried after a failure. A failed sign-in logs its cause as `[OIDC] ...`
+#     (wrong issuer, secret or claim), which the user never sees.
 #
 # Invariants:
 #   - State is /mnt/fast/idun: db/ holds one SQLite file per database
@@ -35,9 +41,9 @@
 
 services:
   idun:
-    # Fork tag idun-v0.17.0-1 = upstream 0.17.0 plus the fork's commits, -N
+    # Fork tag idun-v0.17.0-2 = upstream 0.17.0 plus the fork's commits, -N
     # counting fork releases on that base. The docker tag drops the `idun-v`.
-    image: ghcr.io/idanreed/idun:0.17.0-1
+    image: ghcr.io/idanreed/idun:0.17.0-2
     container_name: idun
     # The image has no USER (root). Its only writes are under
     # WBD_STORAGE_PATH, which it mkdirs itself, and the image disables Bun's
@@ -51,6 +57,13 @@ services:
       - WBD_STORAGE_PATH=/var/lib/will-be-done
       - WBD_DB_PATH=/var/lib/will-be-done/db
       - PORT=3000
+      # Exact `iss` match, trailing slash included (application slug `idun`).
+      - WBD_OIDC_ISSUER=https://auth.idanreed.com/application/o/idun/
+      - WBD_OIDC_CLIENT_ID=idun
+      # The origin the redirect URI is built from; idun-oidc.yaml registers
+      # this plus /api/auth/google/callback.
+      - WBD_OIDC_PUBLIC_APP_URL=https://idun.svc.idanreed.com
+      - WBD_OIDC_NAME=Authentik
     volumes:
       - /mnt/fast/idun:/var/lib/will-be-done
     ports:

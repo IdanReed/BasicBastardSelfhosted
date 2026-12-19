@@ -2108,12 +2108,6 @@ in
           "vlogs-ingest.svc.idanreed.com":
               "a bearer-token write endpoint for Alloy, which cannot follow a "
               "302. The Caddyfile's fail-closed guard is the control.",
-          "idun.svc.idanreed.com":
-              "its own email + password accounts (no generic OIDC: Google "
-              "sign-in only), and /api/* carries sign-up, login and all data "
-              "for the desktop app, API tokens and PWA sync, none of which "
-              "can follow a 302. Accounts are isolated, with no owner or "
-              "admin for a first caller to claim.",
           "ntfy.svc.idanreed.com":
               "TODO: decide — anonymous read-write, ACCEPTED for now in "
               "stacks/ntfy/server.yml. Forward auth is "
