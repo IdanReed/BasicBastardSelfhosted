@@ -22,5 +22,5 @@
   # Device identities - the private half never leaves the device that made it.
   # Brother ADS-1700W -> services VM scan drop (nixos/modules/scan-sftp.nix).
   # Generated and exported on the scanner's web UI (docs/bring-up.md §17).
-  scanner = null;
+  scanner = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDPzyABLNu3SkNrNbW5CEvspCz49pHd+RSyByBNF2ltKZnAllAiScRRxFNZHe7Xqa/XOSy8UZSkXEUvbiJMqkjhbbrm2NfmPS6KWUIJiiGfN4shAFoP2D2M36VEwiL8Z4webPihhulBnRw9dlMhNhaYWpaEzyr54ojJ192TCdeMcFFdf5HiP1KOhTc0L4QJrRYN7Wm2cKpohSM23NMqJcvGq9BrQrk1MoF6Mp2JPY8dBPJEGiL8/rzGytc+rkY9/vj8iJCk0DoUHcLZUFC9+yZ8LP1NsVb/LJb4a3cyhocGy88RwKAAi78U6JfiQUfmYivvQJKarc4iYVWCSg0fqxKd root@BR5CF370C29EFE";
 }
