@@ -69,6 +69,21 @@ def api(method, path, body=None):
         sys.exit(f"paperless-init: FATAL: {method} {path} HTTP {e.code}: {detail}")
 
 
+# A deploy's post_deploy restarts paperless, and compose re-runs this at once
+# (depends_on restart: true does not wait for healthy again): wait for the API.
+import time
+
+for _ in range(60):
+    try:
+        urllib.request.urlopen(urllib.request.Request(BASE + "/api/", headers=HEADERS), timeout=10)
+        break
+    except urllib.error.HTTPError:
+        break  # it answers
+    except OSError:
+        time.sleep(5)
+else:
+    sys.exit("paperless-init: FATAL: Paperless API unreachable for 5 minutes")
+
 LLM_TAGS = ("llm-ocr", "llm-ocr-pending")
 
 

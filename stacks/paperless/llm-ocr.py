@@ -432,6 +432,8 @@ def main() -> None:
         level=logging.INFO, stream=sys.stdout,
         format="[%(asctime)s] [%(levelname)s] [llm-ocr] %(message)s",
     )
+    # httpx logs every request at INFO: a dozen lines a minute of polling.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     missing_said = False
     while True:
         (STATE / ".heartbeat").touch()
