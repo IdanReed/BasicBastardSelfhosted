@@ -1244,12 +1244,14 @@ The Brother ADS-1700W uploads by SFTP to the scan drop on the services VM
 (`nixos/modules/scan-sftp.nix`, `10.0.0.3:10103`), and Paperless consumes
 from there. The drop admits one address and one key, both the scanner's.
 
-1. **Reserve its address** on OPNsense (Services → DHCP → static mapping for
-   the scanner's MAC): `10.0.0.53`, the drop's `bbs.scanSftp.allowFrom`. A
-   different address means changing that option.
+1. **Reserve its address** on OPNsense: Services → ISC DHCPv4 → LAN → DHCP
+   Static Mappings → **+**, the scanner's MAC → `10.0.0.4` (outside the
+   pool, which starts at `.11`), then power-cycle the scanner. It is the
+   drop's `bbs.scanSftp.allowFrom`; a different address means changing that
+   option.
 2. **Fetch the drop's host key** (minted by `sopsgen apply`, §4; live after
    `nrs-vm`): `ssh idan@10.0.0.3 cat /run/scan-sftp/host_key.pub > scan-host.pub`.
-3. **The scanner's key pair.** Web UI `https://10.0.0.53/` → Network →
+3. **The scanner's key pair.** Web UI `https://10.0.0.4/` → Network →
    Security → Client Key Pair → create one (RSA), then export its public key.
    Paste it as `scanner` in `ssh-pubkeys.nix`, commit, `nrs-vm`.
 4. **Pin the drop.** Network → Security → Server Public Key → import
@@ -1269,7 +1271,7 @@ from there. The drop admits one address and one key, both the scanner's.
    | Quality | 300 dpi; duplex and blank-page skip as wanted |
 
 **Verify:** scan one page to that profile. On the VM, `journalctl -u scan-sftp`
-shows `Accepted publickey for scanner from 10.0.0.53`; the document is in
+shows `Accepted publickey for scanner from 10.0.0.4`; the document is in
 Paperless within a minute, titled with its file name; with the desktop up, the
 title, tags and correspondent change within a few minutes. A failed key
 exchange in that journal is the firmware asking for an algorithm the drop

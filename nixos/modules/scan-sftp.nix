@@ -87,10 +87,10 @@ in
   options.bbs.scanSftp = {
     allowFrom = mkOption {
       type = types.str;
-      default = "10.0.0.53";
+      default = "10.0.0.4";
       description = ''
         The scanner's LAN address, the only source the firewall and sshd
-        accept. Keep its DHCP lease reserved on the router.
+        accept: an ISC DHCP static mapping on OPNsense, outside the pool.
       '';
     };
     listenAddress = mkOption {

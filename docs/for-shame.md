@@ -40,7 +40,7 @@ the volume is lost) or must be redone on every recreate.
 | SilverBullet | create the private mirror repo and a `write:repository` PAT for `GIT_SYNC_REMOTE` | deliberate: a container that mints its own write credential could be made to | sops value |
 | Wealthfolio | OIDC is staged but off; turning it on is a compose edit | discovery runs once at boot and a failure aborts it, so every restart would depend on the VPS | compose value |
 | Frigate | per camera: the admin password and HTTP on in the Reolink app; a DHCP reservation on OPNsense | the settings live in the camera's firmware, which ships with HTTP off | on the camera |
-| Brother ADS-1700W | on its web UI: create a client key pair and put its public half in `ssh-pubkeys.nix` as `scanner`; import the drop's host key; one Scan to SFTP profile ([bring-up.md](bring-up.md) §17); a DHCP reservation on OPNsense for `10.0.0.53` | the settings live in the scanner's firmware, and its key pair is generated there and never leaves it | on the scanner |
+| Brother ADS-1700W | on its web UI: create a client key pair and put its public half in `ssh-pubkeys.nix` as `scanner`; import the drop's host key; one Scan to SFTP profile ([bring-up.md](bring-up.md) §17); an ISC DHCP static mapping on OPNsense for `10.0.0.4` | the settings live in the scanner's firmware, and its key pair is generated there and never leaves it | on the scanner |
 
 ## Detail
 
