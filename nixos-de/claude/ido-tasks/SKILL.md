@@ -1,12 +1,12 @@
 ---
-name: idun-tasks
-description: Add, schedule, reschedule, stash, complete, move or reorder tasks in Idun — idan's self-hosted weekly planner (a Will Be Done fork) at idun.svc.idanreed.com — through its `idun` MCP server. Use when asked to put something on the todo list, planner or Idun, plan a day or week, push a task to another day, or move tasks between projects and sections.
+name: ido-tasks
+description: Add, schedule, reschedule, stash, complete, move or reorder tasks in Ido — idan's self-hosted weekly planner, a Will Be Done fork — through its `ido` MCP server. Use when asked to put something on the todo list, planner, Ido or Idun, plan a day or week, push a task to another day, or move tasks between projects and sections.
 ---
 
-# Tasks in Idun
+# Tasks in Ido
 
-The `idun` MCP server (tools `mcp__idun__*`; load them with ToolSearch when
-they are deferred) is the way in. `idun-api` (REST) is only for a position
+The `ido` MCP server (tools `mcp__ido__*`; load them with ToolSearch when
+they are deferred) is the way in. `ido-api` (REST) is only for a position
 *inside* a section or a day, which no MCP tool takes.
 
 ## The model
@@ -33,7 +33,7 @@ they are deferred) is the way in. `idun-api` (REST) is only for a position
 | unschedule X | `schedule_tasks {id, date: null}` |
 | stash / unstash X | `schedule_tasks {id, stash: true\|false}` |
 | X is done, rename, set nature or duration | `update_tasks` |
-| put X first, last, before or after Y | `idun-api` (below) |
+| put X first, last, before or after Y | `ido-api` (below) |
 | what's on this week | `get_agenda` (≤ 62 days, plus overdue and stash) |
 
 ## Steps
@@ -51,22 +51,22 @@ they are deferred) is the way in. `idun-api` (REST) is only for a position
 5. A result reading "The change is saved, but reading it back failed" means
    the write landed — **never repeat it**.
 
-## Exact positions: `idun-api`
+## Exact positions: `ido-api`
 
-`idun-api METHOD PATH [JSON]` — PATH under `/api/v1`, a literal `{space}`
+`ido-api METHOD PATH [JSON]` — PATH under `/api/v1`, a literal `{space}`
 becomes the account's only space. Placement is `{"kind":"first"}`,
 `{"kind":"last"}`, or `{"kind":"before"|"after","anchorId":"<sibling task ID>"}`.
 
 ```bash
 # position within a section (also moves it there)
-idun-api POST '/spaces/{space}/tasks/<taskId>/move' \
+ido-api POST '/spaces/{space}/tasks/<taskId>/move' \
   '{"projectSectionId":"<sectionId>","placement":{"kind":"first"}}'
 # position within a day (time omitted keeps it, null clears it)
-idun-api POST '/spaces/{space}/tasks/<taskId>/schedule' \
+ido-api POST '/spaces/{space}/tasks/<taskId>/schedule' \
   '{"date":"2026-12-22","placement":{"kind":"after","anchorId":"<taskId>"}}'
 # read the order back
-idun-api GET '/spaces/{space}/daily-lists/2026-12-22/items'
-idun-api GET '/spaces/{space}/sections/<sectionId>/items'
+ido-api GET '/spaces/{space}/daily-lists/2026-12-22/items'
+ido-api GET '/spaces/{space}/sections/<sectionId>/items'
 ```
 
 **Create through MCP, not REST**: a REST-created task is not attributed to
@@ -84,12 +84,12 @@ the assistant.
 
 ## When the tools are missing
 
-- `claude mcp list` shows `idun` failing: run `idun-mcp-headers`. It must
+- `claude mcp list` shows `ido` failing: run `ido-mcp-headers`. It must
   print `{"Authorization":"Bearer …"}` (it reads
-  `/run/secrets/idun/mcp-token`); the workspace must be trusted, or Claude
-  Code skips the helper; Idun answers only on the tailnet
-  (`curl https://idun.svc.idanreed.com/api/health`).
+  `/run/secrets/ido/mcp-token`); the workspace must be trusted, or Claude
+  Code skips the helper; the server answers only on the tailnet (`/api/health`
+  on the URL in `nixos-de/modules/home/ido.nix`).
 - 401 "This token is not an AI assistant's": the token is a plain API
   token. Mint one under Settings → API tokens and MCP → **AI assistants**.
-- `idun` not registered at all: the one-time `claude mcp add-json` command is
-  in `nixos-de/modules/home/idun.nix`.
+- `ido` not registered at all: the one-time `claude mcp add-json` command is
+  in `nixos-de/modules/home/ido.nix`.
