@@ -184,6 +184,20 @@ for dump in "$DUMPS"/grist-docs/*.sqlite; do
     [ -f "$dump" ] || continue
     [ -f "/mnt/fast/grist/docs/$(basename "$dump" .sqlite).grist" ] || rm -f "$dump"
 done
+# Idun: one SQLite file per database (WAL). main-main is the account index
+# (users, sessions, tokens); every user-<id> and space-<id> file is dumped to
+# idun/<name>.sqlite, and those dumps mirror the live set, as grist's do.
+sqlite_backup idun           /mnt/fast/idun/db/main-main.sqlite
+install -d -m 0700 "$DUMPS/idun"
+for db in /mnt/fast/idun/db/*.sqlite; do
+    [ -f "$db" ] || continue
+    [ "$db" != /mnt/fast/idun/db/main-main.sqlite ] || continue
+    sqlite_backup "idun/$(basename "$db" .sqlite)" "$db"
+done
+for dump in "$DUMPS"/idun/*.sqlite; do
+    [ -f "$dump" ] || continue
+    [ -f "/mnt/fast/idun/db/$(basename "$dump")" ] || rm -f "$dump"
+done
 # Karakeep keeps the app database and a separate liteque job queue.
 sqlite_backup karakeep       /mnt/fast/karakeep/data/db.db
 sqlite_backup karakeep-queue /mnt/fast/karakeep/data/queue.db

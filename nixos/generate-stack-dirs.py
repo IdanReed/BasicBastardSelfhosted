@@ -145,6 +145,11 @@ whatever under /persist is not already the grist user's, then drops to it,
 so a wrong owner heals at start — declared anyway so the tree is right
 before the first one. home.sqlite3 and docs/*.grist are SQLite databases,
 dumped one by one by backup-prepare.sh.""",
+    "idun": """\
+1000:1000 — the uid compose pins with `user:`; the image itself has no
+USER and no chown. The server mkdirs db/ and attachments/ under it on
+first use, so a root-owned directory fails the first write. db/ holds one
+SQLite file per database (WAL), dumped by backup-prepare.sh.""",
     "immich": """\
 root:root everywhere on purpose: the immich images have no PUID/PGID and
 run as root, the postgres image chowns pgdata itself, and
@@ -523,6 +528,8 @@ fast-volume plan.""",
     "/mnt/fast/wealthfolio": {"owner": ("1000", "1000")},
     # --- tandem --------------------------------------------------------
     "/mnt/fast/tandem": {"owner": ("1000", "1000")},
+    # --- idun ----------------------------------------------------------
+    "/mnt/fast/idun": {"owner": ("1000", "1000")},
     # --- app uids ----------------------------------------------------
     # A `d` rule RE-ASSERTS its owner on every boot and every switch
     # (systemd-tmpfiles-resetup), under the running container. An image that

@@ -551,6 +551,20 @@
 		}
 	}
 
+	@idun host idun.svc.idanreed.com
+	handle @idun {
+		# NO forward auth, and not close: sign-up, login and all data go
+		# through /api/*, which the desktop app, the API tokens and an
+		# installed PWA's background sync reach without an Authentik cookie,
+		# so the exclusion list would BE the data plane. Idun authenticates
+		# itself (email + password, per-space API tokens) and has no generic
+		# OIDC; stacks/idun's header has the rest.
+		# The sync WebSocket is under /api/; Caddy upgrades it automatically.
+		# The server's per-IP rate limits read X-Forwarded-For, which
+		# reverse_proxy sends — do not strip it.
+		reverse_proxy localhost:10311
+	}
+
 	@windmill host windmill.svc.idanreed.com
 	handle @windmill {
 		# Forward auth, with Windmill's own login underneath: the six users

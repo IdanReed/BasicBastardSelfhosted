@@ -41,6 +41,7 @@ files:
   - { path: stacks/firefly/secrets.sops.json, format: json, example: stacks/firefly/secrets.example.env }
   - { path: forgejo/secrets.sops.json, format: json, example: forgejo/secrets.example.env }
   - { path: stacks/ghostfolio/secrets.sops.json, format: json, example: stacks/ghostfolio/secrets.example.env }
+  - { path: stacks/idun/secrets.sops.json, format: json, example: stacks/idun/secrets.example.env }
   - { path: stacks/immich/secrets.sops.json, format: json, example: stacks/immich/secrets.example.env }
   - { path: stacks/logging/secrets.sops.json, format: json, example: stacks/logging/secrets.example.env }
   - { path: stacks/mealie/secrets.sops.json, format: json, example: stacks/mealie/secrets.example.env }
@@ -638,6 +639,13 @@ secrets:
     class: pull
     note: "one-shot claim URL from the bridge"
     targets: [{ file: stacks/firefly/secrets.sops.json, key: SIMPLEFIN_TOKEN }]
+
+  - name: idun/WBD_CALENDAR_ENCRYPTION_KEY
+    class: generate
+    recipe: hex:64
+    freeze: true
+    note: "rotation orphans every stored CalDAV connection"
+    targets: [{ file: stacks/idun/secrets.sops.json, key: WBD_CALENDAR_ENCRYPTION_KEY }]
 
   - name: immich/db
     class: generate

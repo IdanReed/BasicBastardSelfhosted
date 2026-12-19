@@ -143,6 +143,8 @@ pages:
                     url: https://wger.svc.idanreed.com
                   - title: Tandem
                     url: https://tandem.svc.idanreed.com
+                  - title: Idun
+                    url: https://idun.svc.idanreed.com
 
               - title: Tools
                 links:

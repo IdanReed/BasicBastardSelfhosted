@@ -676,6 +676,35 @@ endpoints:
     alerts:
       - type: ntfy
 
+  # The web app's index: a 200 from the server itself, through Caddy and the
+  # cert.
+  - name: "idun (path: caddy -> service)"
+    group: "path"
+    url: "https://idun.svc.idanreed.com/"
+    interval: 2m
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 240h"
+
+    alerts:
+      - type: ntfy
+
+  # Liveness only: /api/health answers once the server listens and never
+  # opens a database.
+  - name: "idun (service)"
+    group: "service"
+    url: "http://127.0.0.1:10311/api/health"
+    interval: 1m
+    client:
+      ignore-redirect: true
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].ok == true"
+    alerts:
+      - type: ntfy
+
   - name: "immich (path: caddy -> service)"
     group: "path"
     url: "https://immich.svc.idanreed.com/"

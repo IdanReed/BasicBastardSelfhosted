@@ -1,0 +1,66 @@
+# Idun — the fork of Will Be Done, a local-first weekly task planner
+# (github.com/IdanReed/Idun; 10311, the Tracking block's next free port after
+# Tandem's 10310). The fork's own workflow publishes the image on an
+# idun-v<version> tag.
+#
+# One container: the Bun server serves the built web app, the sync WebSocket
+# and the HTTP API (/api/v1, Scalar docs at /api/docs) on one port.
+#
+# Auth is the app's own accounts (email + password; API tokens per space).
+# There is no generic OIDC: the one SSO path is Google sign-in, hardcoded to
+# Google's endpoints, and it stays off (no WBD_GOOGLE_*). Forward auth would
+# guard nothing: sign-up, login and all data go through /api/*, which the
+# desktop app, the API tokens and an installed PWA's background sync reach
+# without an Authentik cookie. So:
+#   - Registration is open to whoever reaches the vhost, which is the tailnet's
+#     members. Accounts are isolated (no shared spaces) and there is no admin
+#     role.
+#   - No email provider (WBD_EMAIL_*), so no verification and no password
+#     reset.
+#
+# Invariants:
+#   - State is /mnt/fast/idun: db/ holds one SQLite file per database
+#     (main-main, user-<id>, space-<id>; WAL), attachments/ the uploads.
+#     backup-prepare.sh dumps every db/*.sqlite; attachments are plain files.
+#     WBD_DB_PATH is pinned below because that loop hardcodes its host twin.
+#   - WBD_CALENDAR_ENCRYPTION_KEY (secrets.sops.json) encrypts stored CalDAV
+#     credentials, AES-256-GCM under its sha256. Rotating it orphans every
+#     calendar connection; without it the server turns them off.
+#   - Telemetry stays off: Sentry and PostHog start only when a DSN or key is
+#     set, here or in the image's VITE_* build args, and the fork builds
+#     without them.
+#   - Per-IP rate limits (login 10 per 10 min, sign-up 5 per hour) see the
+#     real client: the server trusts X-Forwarded-For from private addresses,
+#     which is where Caddy's requests arrive from.
+
+services:
+  idun:
+    # Fork tag idun-v0.17.0-1 = upstream 0.17.0 plus the fork's commits, -N
+    # counting fork releases on that base. The docker tag drops the `idun-v`.
+    image: ghcr.io/idanreed/idun:0.17.0-1
+    container_name: idun
+    # The image has no USER (root). Its only writes are under
+    # WBD_STORAGE_PATH, which it mkdirs itself, and the image disables Bun's
+    # transpiler cache, so 1000:1000 needs nothing more than /mnt/fast/idun
+    # owned by 1000:1000 (nixos/stack-dirs.nix).
+    user: "1000:1000"
+    env_file: /run/stack-env/idun.env
+    environment:
+      # Image defaults, pinned: backup-prepare.sh hardcodes the host-side twin
+      # of WBD_DB_PATH, and the healthcheck probes PORT.
+      - WBD_STORAGE_PATH=/var/lib/will-be-done
+      - WBD_DB_PATH=/var/lib/will-be-done/db
+      - PORT=3000
+    volumes:
+      - /mnt/fast/idun:/var/lib/will-be-done
+    ports:
+      - '127.0.0.1:10311:3000'
+    healthcheck:
+      # /api/health answers {"ok":true} once the server listens; it does not
+      # touch the databases. busybox wget, from the alpine base.
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/api/health']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
