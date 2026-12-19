@@ -1,18 +1,18 @@
-# Tandem — the Loop Habit Tracker clone's sync server and read-only dashboard
+# Idid — the Loop Habit Tracker clone's sync server and read-only dashboard
 # (10310, the Tracking block's next free port after Wealthfolio's 10309). Built
 # from the app's own repo; its docs/deploy.md is the runbook.
 #
 # One container, one SQLite file. Two clients, two auth paths, one port:
 #   - the phones POST /api/v1/sync with an Authentik access token (a public
-#     PKCE client, tandem-oidc.yaml). The server verifies the JWT against the
+#     PKCE client, idid-oidc.yaml). The server verifies the JWT against the
 #     provider's JWKS; identity is the token's `sub`, and a user row is created
 #     on that user's first sync.
 #   - the dashboard (everything else) sits behind Caddy forward auth
-#     (forward-auth.yaml's `tandem` provider) and TRUSTS X-Authentik-Username
+#     (forward-auth.yaml's `idid` provider) and TRUSTS X-Authentik-Username
 #     as the viewer. Anything that reaches this port without passing Caddy
 #     could claim any user, which is why the publish is loopback-only and the
 #     Caddyfile strips every client-sent X-Authentik-* header.
-# Both Authentik applications are bound to `tandem-users`: nobody outside that
+# Both Authentik applications are bound to `idid-users`: nobody outside that
 # group can get a token or open the dashboard.
 #
 # Invariants:
@@ -28,37 +28,37 @@
 #   - Identity is `sub`. A rebuilt Authentik database issues new subs, and the
 #     next sync creates new, empty users. The old rows stay in habits.db under
 #     the old ids until they are re-keyed by hand.
-#   - Backup: everything is /mnt/fast/tandem/habits.db (WAL, synchronous=FULL),
+#   - Backup: everything is /mnt/fast/idid/habits.db (WAL, synchronous=FULL),
 #     so backup-prepare.sh needs exactly one line:
-#       sqlite_backup tandem /mnt/fast/tandem/habits.db
+#       sqlite_backup idid /mnt/fast/idid/habits.db
 #     sqlite_backup returns 0 for a MISSING source, so HABITS_DB is pinned below.
 #   - No secrets: the issuer, the client id and the JWKS URL are public, and a
 #     public client has no secret. So there is no env_file, secrets.sops.json
 #     or env.nix (a missing env file would abort the stack).
 
 services:
-  tandem:
+  idid:
     # Nix-built (dockerTools), published to GHCR by the app repo's
     # server-image workflow on a v<version> tag. The tag is BARE (no `v`), the
     # crate version; tests/update-images.sh pins its digest.
-    image: ghcr.io/idanreed/tandem-server:0.1.0
-    container_name: tandem
+    image: ghcr.io/idanreed/idid-server:0.2.0
+    container_name: idid
     # The image's own USER, restated. The image has no shell and no chown, so
-    # it cannot fix a bind source with the wrong owner: /mnt/fast/tandem must be
+    # it cannot fix a bind source with the wrong owner: /mnt/fast/idid must be
     # 1000:1000 (nixos/stack-dirs.nix), or the first write fails and the
     # container exits.
     user: "1000:1000"
     environment:
       # Exact `iss` match, trailing slash included. The application slug is
-      # `tandem` (tandem-oidc.yaml); the app builds carry the same issuer.
-      - HABITS_OIDC_ISSUER=https://auth.idanreed.com/application/o/tandem/
+      # `idid` (idid-oidc.yaml); the app builds carry the same issuer.
+      - HABITS_OIDC_ISSUER=https://auth.idanreed.com/application/o/idid/
       # The provider's client_id, which Authentik puts in `aud`. A token from
       # any other Authentik client fails here even though it carries the same
       # signature.
-      - HABITS_OIDC_AUDIENCE=tandem
+      - HABITS_OIDC_AUDIENCE=idid
       # Explicit rather than discovered: one fewer round trip at the first
       # sync, and the one URL the egress allow-list exists for.
-      - HABITS_OIDC_JWKS_URL=https://auth.idanreed.com/application/o/tandem/jwks/
+      - HABITS_OIDC_JWKS_URL=https://auth.idanreed.com/application/o/idid/jwks/
       # Image defaults, pinned: backup-prepare.sh hardcodes the host-side twin
       # of HABITS_DB, and the healthcheck probes HABITS_LISTEN.
       - HABITS_DB=/data/habits.db
@@ -76,7 +76,7 @@ services:
       # HABITS_JWT_LEEWAY_SECS 60, HABITS_JWKS_REFRESH_COOLDOWN_SECS 30,
       # HABITS_JWKS_TTL_SECS 3600, RUST_LOG info.
     volumes:
-      - /mnt/fast/tandem:/data
+      - /mnt/fast/idid:/data
     ports:
       - '127.0.0.1:10310:8080'
     # The JWKS lives under /application/o/, which the VPS also serves publicly,

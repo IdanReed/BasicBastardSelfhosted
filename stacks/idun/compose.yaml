@@ -1,6 +1,6 @@
 # Idun — the fork of Will Be Done, a local-first weekly task planner
 # (github.com/IdanReed/Idun; 10311, the Tracking block's next free port after
-# Tandem's 10310). The fork's own workflow publishes the image on an
+# Idid's 10310). The fork's own workflow publishes the image on an
 # idun-v<version> tag.
 #
 # One container: the Bun server serves the built web app, the sync WebSocket

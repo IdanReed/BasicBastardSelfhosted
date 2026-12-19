@@ -267,6 +267,14 @@
     finalImageName = "ghcr.io/idanreed/caddy-cloudflare";
     finalImageTag = "2.11.2-cf0.2.4";
   };
+  "ghcr_io_idanreed_idid-server_0_2_0" = {
+    composeRef = "ghcr.io/idanreed/idid-server:0.2.0";
+    imageName = "ghcr.io/idanreed/idid-server";
+    imageDigest = "sha256:ed82566378004634d5558d26d3d85bb820d405e284ae01ffef80147d6d7306e6";
+    hash = "sha256-rr28FgB4e/hMNTzhfMEfAw03IyTz8CdJJzMt6zwelII=";
+    finalImageName = "ghcr.io/idanreed/idid-server";
+    finalImageTag = "0.2.0";
+  };
   "ghcr_io_idanreed_idun_0_17_0-2" = {
     composeRef = "ghcr.io/idanreed/idun:0.17.0-2";
     imageName = "ghcr.io/idanreed/idun";
@@ -282,14 +290,6 @@
     hash = "sha256-5q48f7mzVAfBO58vkvLNFReLdEUGVNAXunsNyiPMEoU=";
     finalImageName = "ghcr.io/idanreed/ratio-manager";
     finalImageTag = "0.1.2";
-  };
-  "ghcr_io_idanreed_tandem-server_0_1_0" = {
-    composeRef = "ghcr.io/idanreed/tandem-server:0.1.0";
-    imageName = "ghcr.io/idanreed/tandem-server";
-    imageDigest = "sha256:fce32e2ac0f48b39a163e3e609829abbf5b91808fd9f8db1ea9c4422ee22fb0d";
-    hash = "sha256-QYMImB2K/4FPbxILBFAIV5jKdauM+IXNwPqKOiLNIgw=";
-    finalImageName = "ghcr.io/idanreed/tandem-server";
-    finalImageTag = "0.1.0";
   };
   "ghcr_io_immich-app_immich-machine-learning_v3_1_0" = {
     composeRef = "ghcr.io/immich-app/immich-machine-learning:v3.1.0";

@@ -210,7 +210,7 @@ let
     "outline"
     "silverbullet"
     "excalidraw"
-    "tandem"
+    "idid"
     "idun"
   ] (name: mkStackSuite { stack = name; })
   // {

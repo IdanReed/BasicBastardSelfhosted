@@ -1,4 +1,4 @@
-# Outbound policy for the tandem stack (nixos/modules/egress.nix).
+# Outbound policy for the idid stack (nixos/modules/egress.nix).
 #
 # The server's one outbound call is Authentik's JWKS (the token signing keys),
 # fetched lazily on the first sync, after HABITS_JWKS_TTL_SECS, and on a token

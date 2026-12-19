@@ -1358,9 +1358,9 @@ endpoints:
   # forward auth answers first, so this measures Caddy, the cert and the
   # outpost, not the app. A 200 here means the dashboard is OPEN to the
   # tailnet: fix the route, never relax the condition.
-  - name: "tandem (path: caddy -> authentik outpost)"
+  - name: "idid (path: caddy -> authentik outpost)"
     group: "path"
-    url: "https://tandem.svc.idanreed.com/"
+    url: "https://idid.svc.idanreed.com/"
     interval: 2m
     client:
       ignore-redirect: true
@@ -1375,9 +1375,9 @@ endpoints:
   # SERVER and be refused by its bearer check (401 with its own JSON). A 302
   # means /api/* fell under forward auth and every phone's sync is failing
   # without an error anyone sees. POST because GET on the route is 405.
-  - name: "tandem api (path: caddy -> service, bearer)"
+  - name: "idid api (path: caddy -> service, bearer)"
     group: "path"
-    url: "https://tandem.svc.idanreed.com/api/v1/sync"
+    url: "https://idid.svc.idanreed.com/api/v1/sync"
     method: "POST"
     interval: 2m
     client:
@@ -1393,7 +1393,7 @@ endpoints:
   # /healthz runs a database query, so 200 means a live listener over an
   # openable habits.db. Blind to Authentik: the JWKS is fetched only when a
   # phone syncs.
-  - name: "tandem (service)"
+  - name: "idid (service)"
     group: "service"
     url: "http://127.0.0.1:10310/healthz"
     interval: 1m
@@ -1431,7 +1431,7 @@ endpoints:
     alerts:
       - type: ntfy
 
-  # A split vhost (tandem's is the inverse): Caddy wraps only /admin* in
+  # A split vhost (idid's is the inverse): Caddy wraps only /admin* in
   # (protected), while `/` serves the web vault directly. So the outpost probe
   # must hit /admin — `== 302` on `/` would be permanently DOWN against the
   # vault's 200.

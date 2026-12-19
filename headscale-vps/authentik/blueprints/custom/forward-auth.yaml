@@ -465,37 +465,37 @@ entries:
       policy_engine_mode: any
       meta_description: "Vaultwarden server administration panel (/admin only)"
 
-  # Tandem (stacks/tandem): the dashboard only
+  # Idid (stacks/idid): the dashboard only
   # Like Vaultwarden, the Caddy route protects every path EXCEPT a bearer API:
   # /api/* and /healthz skip forward auth in the Caddyfile, not here (no
   # skip_path_regex), so the carve-out lives in one place. external_host is
   # the bare vhost; the outpost never sees the paths Caddy keeps from it.
-  # The application is `tandem-dashboard` because tandem-oidc.yaml's
-  # application, the apps' sign-in, holds the slug `tandem` (the issuer is
+  # The application is `idid-dashboard` because idid-oidc.yaml's
+  # application, the apps' sign-in, holds the slug `idid` (the issuer is
   # built from it).
   - model: authentik_providers_proxy.proxyprovider
-    id: tandem-provider
+    id: idid-provider
     state: present
     identifiers:
-      name: tandem
+      name: idid
     attrs:
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
       mode: forward_single
-      external_host: https://tandem.svc.idanreed.com
+      external_host: https://idid.svc.idanreed.com
       access_token_validity: hours=24
 
   - model: authentik_core.application
-    id: tandem-app
+    id: idid-app
     state: present
     identifiers:
-      slug: tandem-dashboard
+      slug: idid-dashboard
     attrs:
-      name: Tandem
-      provider: !KeyOf tandem-provider
+      name: Idid
+      provider: !KeyOf idid-provider
       policy_engine_mode: any
-      meta_launch_url: "https://tandem.svc.idanreed.com"
-      meta_description: "Habit tracker dashboard (tandem-users only)"
+      meta_launch_url: "https://idid.svc.idanreed.com"
+      meta_description: "Habit tracker dashboard (idid-users only)"
 
   # Notes/sync (stacks/notes-sync): syncthing GUI only
   # rmfakecloud is deliberately absent and must stay that way: the reMarkable is
@@ -825,7 +825,7 @@ entries:
         - !KeyOf firefly-importer-provider
         - !KeyOf owl-provider
         - !KeyOf vaultwarden-provider
-        - !KeyOf tandem-provider
+        - !KeyOf idid-provider
         - !KeyOf syncthing-provider
         - !KeyOf glance-provider
         - !KeyOf it-tools-provider
@@ -1003,14 +1003,14 @@ entries:
       negate: false
       timeout: 30
 
-  # Tandem: both users' data on one page, so the dashboard admits exactly the
-  # group the apps' sign-in admits (tandem-oidc.yaml). tandem-users is
+  # Idid: both users' data on one page, so the dashboard admits exactly the
+  # group the apps' sign-in admits (idid-oidc.yaml). idid-users is
   # declared in headscale-oidc.yaml, which this file already applies first.
   - model: authentik_policies.policybinding
     state: present
     identifiers:
-      target: !KeyOf tandem-app
-      group: !Find [authentik_core.group, [name, tandem-users]]
+      target: !KeyOf idid-app
+      group: !Find [authentik_core.group, [name, idid-users]]
       order: 0
     attrs:
       enabled: true

@@ -1084,7 +1084,7 @@ authentik_server` once fixes it; an existing database never hits it.
 ## 15. Accounts
 
 `idan` is declared in `headscale-vps/authentik/blueprints/custom/headscale-oidc.yaml`
-(groups `headscale-users`, `Admin` and `tandem-users`) with one password,
+(groups `headscale-users`, `Admin` and `idid-users`) with one password,
 `IDAN_INITIAL_PASSWORD` in `secrets/shared.sops.json`. Everyone else enrols
 by **invitation**: `headscale-vps/invite.sh <username> <email>` mints one
 (single use, 7-day expiry, fixed username and email) and prints the link; the

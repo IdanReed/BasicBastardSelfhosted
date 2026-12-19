@@ -168,9 +168,9 @@ sqlite_backup mealie         /mnt/fast/mealie/mealie.db
 # Wealthfolio (evaluation). secrets.json beside it is covered as a file, useful
 # only with WF_SECRET_KEY from secrets.sops.json.
 sqlite_backup wealthfolio    /mnt/fast/wealthfolio/wealthfolio.db
-# Tandem: the sync server's whole state (both users' habits, entries and
+# Idid: the sync server's whole state (both users' habits, entries and
 # change log) in one SQLite file (WAL).
-sqlite_backup tandem         /mnt/fast/tandem/habits.db
+sqlite_backup idid           /mnt/fast/idid/habits.db
 # Grist (evaluation): the home database, then every document — each .grist file
 # is a SQLite database of its own, dumped to grist-docs/<docId>.sqlite. The doc
 # dumps mirror the live set: one whose document is gone is removed.

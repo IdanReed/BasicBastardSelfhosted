@@ -5,7 +5,7 @@ each service.
 
 | Account | Where it comes from | Credential |
 |---|---|---|
-| `idan` | declared in `headscale-vps/authentik/blueprints/custom/headscale-oidc.yaml`, groups `headscale-users`, `Admin` and `tandem-users` | `IDAN_INITIAL_PASSWORD` (`secrets/shared.sops.json`), re-asserted on every blueprint apply, plus TOTP. Change it with `sopsgen rotate user/idan` ([bring-up.md](bring-up.md) §15) |
+| `idan` | declared in `headscale-vps/authentik/blueprints/custom/headscale-oidc.yaml`, groups `headscale-users`, `Admin` and `idid-users` | `IDAN_INITIAL_PASSWORD` (`secrets/shared.sops.json`), re-asserted on every blueprint apply, plus TOTP. Change it with `sopsgen rotate user/idan` ([bring-up.md](bring-up.md) §15) |
 | everyone else | an invitation (below) — internal users in `headscale-users` | their own password and TOTP |
 | `akadmin` | Authentik's bootstrap | `AUTHENTIK_BOOTSTRAP_PASSWORD` — break-glass only |
 
@@ -50,7 +50,7 @@ username afterwards (the tenant defaults, pinned by the authentik suite).
 | Vaultwarden | SSO login, then they set a **master password** in the web vault — it is the vault key, and Authentik can never reset it |
 | Windmill, Wger | nothing until added: one roster line in `stacks/windmill/windmill-init.sh` (`(email, None, False, SSO_PROVIDER)`) or `stacks/wger/wger-init.py` (`(username, email, False)`), then push |
 | Actual | nothing until an admin adds them in the client's user directory (the `userName` is their Authentik username) |
-| Tandem | nothing until added to the `tandem-users` group (Authentik → Directory → Groups → `tandem-users` → Users → Add existing user). Then the phone app's sign-in and the dashboard both work; their habits sync to their own account, and the dashboard shows both members' habits |
+| Idid | nothing until added to the `idid-users` group (Authentik → Directory → Groups → `idid-users` → Users → Add existing user). Then the phone app's sign-in and the dashboard both work; their habits sync to their own account, and the dashboard shows both members' habits |
 | Admin-only apps — the admin tools (Komodo, Grafana, Beszel, Gatus, Backrest, Windmill, Radarr, Sonarr, Prowlarr, Bazarr, Profilarr, Cleanuparr, Bitmagnet, the Firefly importer, Vaultwarden `/admin`) and idan's single-user apps (Syncthing, SilverBullet, Grist, Penpot) | refused — those applications are bound to `Admin` |
 
 ⚠ **Before the first invitation:**
@@ -108,7 +108,7 @@ outside it.
 | rmfakecloud | `notes-sync-init` creates the first user, an admin, with idan's email | yes | — |
 | Vaultwarden | `/admin` behind `ADMIN_TOKEN` (sops) and forward auth; users have no admin role | yes | — |
 | Wealthfolio | one password, `WF_AUTH_PASSWORD_HASH` | yes | — |
-| Tandem | no admin role: the two users are peers, and idan is in `tandem-users` (`headscale-oidc.yaml`) | yes | — |
+| Idid | no admin role: the two users are peers, and idan is in `idid-users` (`headscale-oidc.yaml`) | yes | — |
 | Idun | no admin role: every account is a peer, and idan's is an ordinary "Continue with Authentik" sign-in | yes | — |
 | Backrest | seeded user `admin` with idan's password, behind forward auth | yes | — |
 | qBittorrent, Syncthing, SilverBullet | one seeded login each, idan's | yes | — |

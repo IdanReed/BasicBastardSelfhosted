@@ -1,31 +1,9 @@
-# OIDC provider + application for the Tandem apps (slug "tandem"): the Android
-# app (AppAuth) and the iPhone app (ASWebAuthenticationSession) sign in here,
-# and stacks/tandem verifies the access tokens they send to /api/v1/sync. The
-# shared blueprint conventions are documented in headscale-oidc.yaml.
-#
-# A PUBLIC client: an app on a phone cannot keep a secret, so there is no
-# client_secret, no shared.sops.json entry, no worker env line, and no env.nix.
-# What binds the code to the app that asked for it is PKCE (S256). Authentik
-# verifies a challenge whenever one is sent but does not demand one, so the
-# apps must always send it (AppAuth and the iOS shell both do).
-#
-# Names, and why they are not forward-auth.yaml's: the dashboard on the same
-# vhost is forward-authed by the PROXY provider `tandem`, and provider names
-# are unique across all provider types. So this provider is `tandem-mobile`,
-# while the application slug stays `tandem` (it sets the issuer the apps and
-# the server are built with), and the dashboard's application is
-# `tandem-dashboard`. This is vaultwarden's layout.
-#
-# Who gets in: members of `tandem-users` (declared in headscale-oidc.yaml so
-# that idan's user entry can list it), bound below. Every other Authentik user
-# is refused at the authorize step and never gets a token.
-#
-# Contract with stacks/tandem/compose.yaml and the app builds:
-#   issuer    https://auth.idanreed.com/application/o/tandem/
-#   jwks      https://auth.idanreed.com/application/o/tandem/jwks/
-#   client_id tandem (= the token's `aud`)
-#   redirect  com.idanreed.tandem:/oauth2redirect
-#   scopes    openid profile email offline_access
+# The habit tracker is Idid (idid-oidc.yaml, forward-auth.yaml's
+# idid-dashboard, headscale-oidc.yaml's idid-users). This blueprint only
+# REMOVES the objects the earlier Tandem names created: deleting the file alone
+# would orphan them, since Authentik never deletes what a vanished blueprint
+# made. Removing an application removes its policy bindings with it. Delete
+# this file once a deploy has applied it.
 version: 1
 metadata:
   name: tandem-oidc
@@ -33,95 +11,29 @@ metadata:
     blueprints.goauthentik.io/instantiate: "true"
 
 entries:
-  # tandem-users and the scope mappings (offline_access included, through
-  # email-verified's System scopes) are created by headscale-oidc's chain;
-  # applying it first makes the !Finds below resolve on a fresh install.
-  - model: authentik_blueprints.metaapplyblueprint
-    attrs:
-      identifiers:
-        name: headscale-oidc
-      required: true
-
-  - model: authentik_providers_oauth2.oauth2provider
-    id: tandem-provider
-    state: present
-    identifiers:
-      name: tandem-mobile
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-      client_type: public
-      grant_types:
-        - authorization_code
-        - refresh_token
-      client_id: tandem
-      # A custom scheme, as Immich's app.immich:///oauth-callback: the browser
-      # tab hands the code back to the app. Both apps register the scheme
-      # com.idanreed.tandem (Android: appAuthRedirectScheme; iOS: the
-      # callbackURLScheme). Strict, so a drifted URI fails at login.
-      redirect_uris:
-        - url: "com.idanreed.tandem:/oauth2redirect"
-          matching_mode: strict
-      # profile and email put preferred_username and email into the access
-      # token (the server names users by them). offline_access is what makes
-      # Authentik issue a refresh token at all: without the mapping here, or
-      # without the scope in the app's request, the apps would have to sign in
-      # again every time an access token expires.
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
-      # 🚨 REQUIRED, not decoration: without a signing key Authentik signs
-      # tokens HS256 with the client secret, and the server accepts only
-      # RS*/ES* against the JWKS. This certificate is RSA, so tokens are RS256.
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
-      # Both pinned at their defaults because the server is built on them:
-      # issuer_mode sets the exact `iss` (HABITS_OIDC_ISSUER), and sub_mode
-      # sets `sub`, the server's user key. Changing sub_mode gives every user a
-      # new, empty account on the next sync.
-      issuer_mode: per_provider
-      sub_mode: hashed_user_id
-      # The lifetimes and rotation dev-oidc issues, so the apps' refresh path in
-      # production is the one their tests exercise (docs/dev-oidc.md):
-      #   - access tokens last minutes, and the apps refresh before a sync;
-      #   - every refresh rotates the refresh token (threshold seconds=0, the
-      #     model default, pinned because the admin form pre-fills hours=1),
-      #     so a phone that syncs at least once per refresh window stays
-      #     signed in.
-      # The refresh grant does NOT re-check the binding below, so removing
-      # someone from tandem-users leaves their phone signed in. Deactivating
-      # the user deletes their tokens (docs/deploy.md, first-login safety).
-      access_token_validity: minutes=5
-      refresh_token_validity: days=90
-      refresh_token_threshold: seconds=0
-
+  # The phones' sign-in (a public PKCE client).
   - model: authentik_core.application
-    id: tandem-app
-    state: present
+    state: absent
     identifiers:
       slug: tandem
-    attrs:
-      name: Tandem
-      provider: !KeyOf tandem-provider
-      policy_engine_mode: any
-      # Hidden from the Authentik library: this application is the phones'
-      # sign-in, not something to open. The dashboard's tile is
-      # forward-auth.yaml's tandem-dashboard. (meta_hide replaced the old
-      # blank://blank launch URL in this Authentik version.)
-      meta_hide: true
-      meta_description: "Habit tracker apps: sign-in and sync (tandem-users only)"
 
-  # The whole access decision. With no binding an application admits every
-  # Authentik user, and the server would create an account for anyone whose
-  # token it saw.
-  - model: authentik_policies.policybinding
-    state: present
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
     identifiers:
-      target: !KeyOf tandem-app
-      group: !Find [authentik_core.group, [name, tandem-users]]
-      order: 0
-    attrs:
-      enabled: true
-      negate: false
-      timeout: 30
+      name: tandem-mobile
+
+  # The dashboard's forward auth.
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: tandem-dashboard
+
+  - model: authentik_providers_proxy.proxyprovider
+    state: absent
+    identifiers:
+      name: tandem
+
+  - model: authentik_core.group
+    state: absent
+    identifiers:
+      name: tandem-users

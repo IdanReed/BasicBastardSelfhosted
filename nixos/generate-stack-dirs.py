@@ -145,6 +145,11 @@ whatever under /persist is not already the grist user's, then drops to it,
 so a wrong owner heals at start — declared anyway so the tree is right
 before the first one. home.sqlite3 and docs/*.grist are SQLite databases,
 dumped one by one by backup-prepare.sh.""",
+    "idid": """\
+1000:1000, and the image cannot heal a wrong owner: it runs as
+`user: 1000:1000` with no shell, no root entrypoint and no chown, so the
+first write to a root-owned /data exits the container. One directory holds
+habits.db (SQLite, WAL), the whole state, dumped by backup-prepare.sh.""",
     "idun": """\
 1000:1000 — the uid compose pins with `user:`; the image itself has no
 USER and no chown. The server mkdirs db/ and attachments/ under it on
@@ -237,11 +242,6 @@ PUID is set. Leave the space root-owned and the wiki runs as root,
 writing pages the git-sync sidecar (uid 1000) cannot commit — nothing
 crashes, the mirror just stops. 1000 is also the fleet's content uid
 (finding #10).""",
-    "tandem": """\
-1000:1000, and the image cannot heal a wrong owner: it runs as
-`user: 1000:1000` with no shell, no root entrypoint and no chown, so the
-first write to a root-owned /data exits the container. One directory holds
-habits.db (SQLite, WAL), the whole state, dumped by backup-prepare.sh.""",
     "tandoor": """\
 Runs as ROOT: no USER instruction, nginx and gunicorn both root, and
 boot.sh chmods the media root on every start.""",
@@ -530,8 +530,8 @@ fast-volume plan.""",
     },
     # --- wealthfolio ---------------------------------------------------
     "/mnt/fast/wealthfolio": {"owner": ("1000", "1000")},
-    # --- tandem --------------------------------------------------------
-    "/mnt/fast/tandem": {"owner": ("1000", "1000")},
+    # --- idid ----------------------------------------------------------
+    "/mnt/fast/idid": {"owner": ("1000", "1000")},
     # --- idun ----------------------------------------------------------
     "/mnt/fast/idun": {"owner": ("1000", "1000")},
     # --- app uids ----------------------------------------------------

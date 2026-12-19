@@ -505,21 +505,21 @@
 		reverse_proxy localhost:10309
 	}
 
-	@tandem host tandem.svc.idanreed.com
-	handle @tandem {
-		# The habit tracker's sync server and dashboard (stacks/tandem,
+	@idid host idid.svc.idanreed.com
+	handle @idid {
+		# The habit tracker's sync server and dashboard (stacks/idid,
 		# 10310). Two postures on one port, split by path, the vaultwarden
 		# shape:
 		#
 		#   /api/*, /healthz   NO forward auth. The phones POST
 		#                      /api/v1/sync with an Authentik bearer token
-		#                      (tandem-oidc.yaml) and treat a 302 as a failed
+		#                      (idid-oidc.yaml) and treat a 302 as a failed
 		#                      sync, so forward auth here would silently stop
 		#                      every phone from syncing. The server verifies
 		#                      the JWT itself. /healthz answers "ok" and
 		#                      nothing else.
-		#   everything else    forward auth (forward-auth.yaml's `tandem`
-		#                      provider, bound to tandem-users). The dashboard
+		#   everything else    forward auth (forward-auth.yaml's `idid`
+		#                      provider, bound to idid-users). The dashboard
 		#                      TRUSTS X-Authentik-Username as the viewer.
 		#                      /static/* stays here: the server 401s it
 		#                      without the header anyway, and the browser
@@ -539,8 +539,8 @@
 		#
 		# The outpost's callback (/outpost.goauthentik.io/*) falls to the
 		# protected branch, which is where forward_auth completes it.
-		@tandem-bearer path /api/* /healthz
-		handle @tandem-bearer {
+		@idid-bearer path /api/* /healthz
+		handle @idid-bearer {
 			request_header -X-Authentik-*
 			reverse_proxy localhost:10310
 		}
