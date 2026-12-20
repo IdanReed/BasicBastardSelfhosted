@@ -44,7 +44,7 @@ username afterwards (the tenant defaults, pinned by the authentik suite).
 
 | Service | On first login |
 |---|---|
-| OIDC apps (Immich, Paperless, Kavita, Audiobookshelf, Outline, BookStack, Homebox, Karakeep, Dawarich, Ghostfolio, Tandoor, Mealie, Excalidraw, Forgejo, DocSpace, Idun) | "Sign in with Authentik" creates a normal, non-admin account |
+| OIDC apps (Immich, Paperless, Kavita, Audiobookshelf, Outline, BookStack, Homebox, Karakeep, Dawarich, Ghostfolio, Tandoor, Mealie, Excalidraw, Forgejo, DocSpace, Ido) | "Sign in with Authentik" creates a normal, non-admin account |
 | Everyday forward-auth apps (BentoPDF, Mazanoke, IT-Tools, Glance, Shelfmark, Frigate as `viewer`, Firefly III, Owl, Wger) | reachable after the Authentik login |
 | Jellyfin, Seerr | their Authentik username and password through the LDAP outpost (no TOTP — LDAP cannot prompt); Seerr follows Jellyfin |
 | Vaultwarden | SSO login, then they set a **master password** in the web vault — it is the vault key, and Authentik can never reset it |
@@ -109,7 +109,7 @@ outside it.
 | Vaultwarden | `/admin` behind `ADMIN_TOKEN` (sops) and forward auth; users have no admin role | yes | — |
 | Wealthfolio | one password, `WF_AUTH_PASSWORD_HASH` | yes | — |
 | Idid | no admin role: the two users are peers, and idan is in `idid-users` (`headscale-oidc.yaml`) | yes | — |
-| Idun | no admin role: every account is a peer, and idan's is an ordinary "Continue with Authentik" sign-in | yes | — |
+| Ido | no admin role: every account is a peer, and idan's is an ordinary "Continue with Authentik" sign-in | yes | — |
 | Backrest | seeded user `admin` with idan's password, behind forward auth | yes | — |
 | qBittorrent, Syncthing, SilverBullet | one seeded login each, idan's | yes | — |
 | Paperless-ngx | — | no | grant superuser to the SSO `idan` in `/admin` ([for-shame.md](for-shame.md)) |

@@ -275,13 +275,13 @@
     finalImageName = "ghcr.io/idanreed/idid-server";
     finalImageTag = "0.2.0";
   };
-  "ghcr_io_idanreed_idun_0_17_0-2" = {
-    composeRef = "ghcr.io/idanreed/idun:0.17.0-2";
-    imageName = "ghcr.io/idanreed/idun";
-    imageDigest = "sha256:f0570e2483e0c83c8a826f9a35967947800016744dfc1400045eb36ad7c6f2e4";
-    hash = "sha256-4afVdPAoXUP8oEZ1rnxOgVbphUz7LFAQ7qiwnNNvRFY=";
-    finalImageName = "ghcr.io/idanreed/idun";
-    finalImageTag = "0.17.0-2";
+  "ghcr_io_idanreed_ido_0_17_0-3" = {
+    composeRef = "ghcr.io/idanreed/ido:0.17.0-3";
+    imageName = "ghcr.io/idanreed/ido";
+    imageDigest = "sha256:cb547657f5759c6f52d34353251f58dfd99f650737bb00e2c8200d0f4ad032ac";
+    hash = "sha256-9OpjlpUZbfmfbKgMOMvGLGvI4seu/C3zpmfxbyE8b3c=";
+    finalImageName = "ghcr.io/idanreed/ido";
+    finalImageTag = "0.17.0-3";
   };
   "ghcr_io_idanreed_ratio-manager_0_1_2" = {
     composeRef = "ghcr.io/idanreed/ratio-manager:0.1.2";

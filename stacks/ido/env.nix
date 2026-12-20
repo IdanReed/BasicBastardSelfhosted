@@ -4,5 +4,5 @@
 { shared, ... }:
 {
   # The Authentik client's secret, one value in secrets/shared.sops.json.
-  WBD_OIDC_CLIENT_SECRET = shared "IDUN_OIDC_CLIENT_SECRET";
+  WBD_OIDC_CLIENT_SECRET = shared "IDO_OIDC_CLIENT_SECRET";
 }

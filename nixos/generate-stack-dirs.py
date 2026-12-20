@@ -150,7 +150,7 @@ dumped one by one by backup-prepare.sh.""",
 `user: 1000:1000` with no shell, no root entrypoint and no chown, so the
 first write to a root-owned /data exits the container. One directory holds
 habits.db (SQLite, WAL), the whole state, dumped by backup-prepare.sh.""",
-    "idun": """\
+    "ido": """\
 1000:1000 — the uid compose pins with `user:`; the image itself has no
 USER and no chown. The server mkdirs db/ and attachments/ under it on
 first use, so a root-owned directory fails the first write. db/ holds one
@@ -532,8 +532,8 @@ fast-volume plan.""",
     "/mnt/fast/wealthfolio": {"owner": ("1000", "1000")},
     # --- idid ----------------------------------------------------------
     "/mnt/fast/idid": {"owner": ("1000", "1000")},
-    # --- idun ----------------------------------------------------------
-    "/mnt/fast/idun": {"owner": ("1000", "1000")},
+    # --- ido ----------------------------------------------------------
+    "/mnt/fast/ido": {"owner": ("1000", "1000")},
     # --- app uids ----------------------------------------------------
     # A `d` rule RE-ASSERTS its owner on every boot and every switch
     # (systemd-tmpfiles-resetup), under the running container. An image that

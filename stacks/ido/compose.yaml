@@ -1,13 +1,13 @@
-# Idun — the fork of Will Be Done, a local-first weekly task planner
-# (github.com/IdanReed/Idun; 10311, the Tracking block's next free port after
+# Ido — the fork of Will Be Done, a local-first weekly task planner
+# (github.com/IdanReed/Ido; 10311, the Tracking block's next free port after
 # Idid's 10310). The fork's own workflow publishes the image on an
-# idun-v<version> tag.
+# ido-v<version> tag.
 #
 # One container: the Bun server serves the built web app, the sync WebSocket
 # and the HTTP API (/api/v1, Scalar docs at /api/docs) on one port.
 #
 # Auth: "Continue with Authentik" through the fork's generic OIDC
-# (idun-oidc.yaml, a confidential client; the secret is IDUN_OIDC_CLIENT_SECRET
+# (ido-oidc.yaml, a confidential client; the secret is IDO_OIDC_CLIENT_SECRET
 # from secrets/shared.sops.json, built into the env by env.nix). The first
 # Authentik sign-in creates an account; an existing password account with the
 # same email links it once from Account settings. The app's own accounts stay
@@ -16,8 +16,9 @@
 # tokens and an installed PWA's background sync reach without an Authentik
 # cookie.
 #   - Password sign-up is still open to whoever reaches the vhost (the
-#     tailnet's members); the app has no knob to close it. Accounts are
-#     isolated (no shared spaces) and there is no admin role.
+#     tailnet's members); the app has no knob to close it. Each account
+#     owns its spaces and shares them by invitation (Space Settings ->
+#     Members); there is no server admin role.
 #   - No email provider (WBD_EMAIL_*), so no verification email and no password
 #     reset.
 #   - Boot never calls Authentik: discovery runs at the first sign-in and is
@@ -25,7 +26,7 @@
 #     (wrong issuer, secret or claim), which the user never sees.
 #
 # Invariants:
-#   - State is /mnt/fast/idun: db/ holds one SQLite file per database
+#   - State is /mnt/fast/ido: db/ holds one SQLite file per database
 #     (main-main, user-<id>, space-<id>; WAL), attachments/ the uploads.
 #     backup-prepare.sh dumps every db/*.sqlite; attachments are plain files.
 #     WBD_DB_PATH is pinned below because that loop hardcodes its host twin.
@@ -40,32 +41,32 @@
 #     which is where Caddy's requests arrive from.
 
 services:
-  idun:
-    # Fork tag idun-v0.17.0-2 = upstream 0.17.0 plus the fork's commits, -N
-    # counting fork releases on that base. The docker tag drops the `idun-v`.
-    image: ghcr.io/idanreed/idun:0.17.0-2
-    container_name: idun
+  ido:
+    # Fork tag ido-v0.17.0-3 = upstream 0.17.0 plus the fork's commits, -N
+    # counting fork releases on that base. The docker tag drops the `ido-v`.
+    image: ghcr.io/idanreed/ido:0.17.0-3
+    container_name: ido
     # The image has no USER (root). Its only writes are under
     # WBD_STORAGE_PATH, which it mkdirs itself, and the image disables Bun's
-    # transpiler cache, so 1000:1000 needs nothing more than /mnt/fast/idun
+    # transpiler cache, so 1000:1000 needs nothing more than /mnt/fast/ido
     # owned by 1000:1000 (nixos/stack-dirs.nix).
     user: "1000:1000"
-    env_file: /run/stack-env/idun.env
+    env_file: /run/stack-env/ido.env
     environment:
       # Image defaults, pinned: backup-prepare.sh hardcodes the host-side twin
       # of WBD_DB_PATH, and the healthcheck probes PORT.
       - WBD_STORAGE_PATH=/var/lib/will-be-done
       - WBD_DB_PATH=/var/lib/will-be-done/db
       - PORT=3000
-      # Exact `iss` match, trailing slash included (application slug `idun`).
-      - WBD_OIDC_ISSUER=https://auth.idanreed.com/application/o/idun/
-      - WBD_OIDC_CLIENT_ID=idun
-      # The origin the redirect URI is built from; idun-oidc.yaml registers
+      # Exact `iss` match, trailing slash included (application slug `ido`).
+      - WBD_OIDC_ISSUER=https://auth.idanreed.com/application/o/ido/
+      - WBD_OIDC_CLIENT_ID=ido
+      # The origin the redirect URI is built from; ido-oidc.yaml registers
       # this plus /api/auth/google/callback.
-      - WBD_OIDC_PUBLIC_APP_URL=https://idun.svc.idanreed.com
+      - WBD_OIDC_PUBLIC_APP_URL=https://ido.svc.idanreed.com
       - WBD_OIDC_NAME=Authentik
     volumes:
-      - /mnt/fast/idun:/var/lib/will-be-done
+      - /mnt/fast/ido:/var/lib/will-be-done
     ports:
       - '127.0.0.1:10311:3000'
     healthcheck:

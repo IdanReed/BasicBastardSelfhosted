@@ -551,13 +551,13 @@
 		}
 	}
 
-	@idun host idun.svc.idanreed.com
-	handle @idun {
-		# Native OIDC (idun-oidc.yaml) with the app's own accounts
+	@ido host ido.svc.idanreed.com
+	handle @ido {
+		# Native OIDC (ido-oidc.yaml) with the app's own accounts
 		# underneath, and NO forward auth: sign-up, login and all data go
 		# through /api/*, which the desktop app, the API tokens and an
 		# installed PWA's background sync reach without an Authentik cookie,
-		# so the exclusion list would BE the data plane. stacks/idun's header
+		# so the exclusion list would BE the data plane. stacks/ido's header
 		# has the rest.
 		# The sync WebSocket is under /api/; Caddy upgrades it automatically.
 		# The server's per-IP rate limits read X-Forwarded-For, which

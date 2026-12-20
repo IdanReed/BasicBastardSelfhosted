@@ -1,15 +1,7 @@
-# OIDC provider + application for Idun (slug "idun"), the task planner. Native
-# OIDC (the fork's generic provider), so no forward-auth entry and no `import
-# protected` on its Caddy route. client_secret travels sops ->
-# modules/authentik.nix template -> worker env -> !Env below; the app reads
-# the SAME value from secrets/shared.sops.json through its env.nix. The shared
-# blueprint conventions are documented in headscale-oidc.yaml.
-#
-# The app checks the ID token against this provider's JWKS (so the signing
-# key is required: an HS256 token signed with the client secret is refused)
-# and requires email_verified true, which email-verified.yaml supplies. The
-# redirect path says google because the fork runs OIDC through the Google
-# flow's callback.
+# The task planner is Ido (ido-oidc.yaml). This blueprint only REMOVES the
+# objects the earlier Idun names created: deleting the file alone would orphan
+# them, since Authentik never deletes what a vanished blueprint made. Delete
+# this file once a deploy has applied it.
 version: 1
 metadata:
   name: idun-oidc
@@ -17,35 +9,12 @@ metadata:
     blueprints.goauthentik.io/instantiate: "true"
 
 entries:
-  - model: authentik_providers_oauth2.oauth2provider
-    id: idun-provider
-    state: present
-    identifiers:
-      name: idun
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-      client_type: confidential
-      grant_types:
-        - authorization_code
-      client_id: idun
-      client_secret: !Env IDUN_OIDC_CLIENT_SECRET
-      redirect_uris:
-        - url: "https://idun.svc.idanreed.com/api/auth/google/callback"
-          matching_mode: strict
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
-
   - model: authentik_core.application
-    id: idun-app
-    state: present
+    state: absent
     identifiers:
       slug: idun
-    attrs:
-      name: Idun
-      provider: !KeyOf idun-provider
-      policy_engine_mode: any
-      meta_launch_url: "https://idun.svc.idanreed.com"
-      meta_description: "Weekly task planner (Idun)"
+
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: idun

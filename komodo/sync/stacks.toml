@@ -313,7 +313,7 @@ file_paths = ["compose.yaml"]
 webhook_enabled = false
 
 [[stack]]
-name = "idun"
+name = "ido"
 tags = ["gitops"]
 [stack.config]
 server = "Local"
@@ -322,10 +322,10 @@ git_https = false
 git_account = "komodo"
 repo = "idan/BasicBastardSelfhosted"
 branch = "main"
-run_directory = "stacks/idun"
+run_directory = "stacks/ido"
 file_paths = ["compose.yaml"]
 webhook_enabled = false
-additional_env_files = [{ path = "/run/stack-env/idun.env", track = false }]
+additional_env_files = [{ path = "/run/stack-env/ido.env", track = false }]
 config_files = [
   { path = "secrets.sops.json", requires = "Redeploy" },
   { path = "../../secrets/shared.sops.json", requires = "Redeploy" },

@@ -211,7 +211,7 @@ let
     "silverbullet"
     "excalidraw"
     "idid"
-    "idun"
+    "ido"
   ] (name: mkStackSuite { stack = name; })
   // {
     # Five containers and ~3.3 GB of images (the exporter bundles Chromium,

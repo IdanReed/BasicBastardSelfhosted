@@ -29,7 +29,7 @@
 	"PENPOT_OIDC_CLIENT_SECRET": "ENC[AES256_GCM,data:147NlgujRHGe6XzWj0TD4Vf3T2f7HslprOyHX5ISZJrFAQ==,iv:ynZBLLmlYc3FSMoACbA6LN0iUZAYyMjb2wPqeYufS/Q=,tag:Pl1yuc4Cio2pQTHn89GxiA==,type:str]",
 	"JELLYFIN_LDAP_BIND_PASSWORD": "ENC[AES256_GCM,data:tk6PnO5yrjJsm5I0+rGrvUySdQyYBBgFmEKWfO2eJdFaFQ==,iv:+e0MQHMbhfzwiDqeTRyWFJubWx/acZH5e03jahZhjrA=,tag:5GtaW8ynRyitOsw8e+jtyA==,type:str]",
 	"LDAP_OUTPOST_TOKEN": "ENC[AES256_GCM,data:IG0GCG71eEaAXIvQNtKuY3hp4EjydCEOneoWhFlUT8CE6Q==,iv:PpElAPEe4vfQ2Pjaf/9I7Pl2viTRV2qiD8fsTTe7kK8=,tag:v6pXUpgw3kAmdI1YA6qNuw==,type:str]",
-	"IDUN_OIDC_CLIENT_SECRET": "ENC[AES256_GCM,data:t91imFhwlWOf8/oG9qcmqcKcatNLrMmh1k1Pu/yo4jZRBInpyLET,iv:npkX8sAsn56WXUn0D7cd+vs2segEsr2JUEvxbm213xM=,tag:4EuvqktXuvqwf9hUpIDgng==,type:str]",
+	"IDO_OIDC_CLIENT_SECRET": "ENC[AES256_GCM,data:h/oQ3KV4DMGIgK0afE4qtG6i+9eUA2fiTr+IKQb+KhFFpGLd8dQ=,iv:QXwrYSFBSGWUXcjO7F2Cfkt0IIkTYHbiZb5Gg7tx+FE=,tag:QKvhQy1IGgsg4euwOARrFA==,type:str]",
 	"sops": {
 		"age": [
 			{
@@ -37,8 +37,8 @@
 				"recipient": "age163ufha7vvweplkjw67fe9rv5nzuz33sg6hnj69mh2zngm2cu6fzqatkw2j"
 			}
 		],
-		"lastmodified": "2026-12-19T19:52:15Z",
-		"mac": "ENC[AES256_GCM,data:sSZj9T9G9t7nywEUBZnYOEASqi7hG5nWnDTLGk5mInqnXl7PsM7Vm9ZHEMz8/clJ/M7dLHmPFlJJ/2AcqYu58CiEWkKhjSoZI5GbApKDmQhNUhR+FCswGsHw3l1IOAh9lz7WpTnp3yNGUN4liwNeE+E3kL/12VrQzPFD+kNwUPY=,iv:BxMoAgFf+PsXWT0pLWZ+sXDSi1YgQS6acDtzsQ0/fdQ=,tag:T7pQ7FH7ii9dFYkHSI7pkQ==,type:str]",
+		"lastmodified": "2026-12-19T23:58:27Z",
+		"mac": "ENC[AES256_GCM,data:ecdFDhbYBZWdqfTAfgyftK1qHYfbU4LaXoqGmp/5JDjqYxXS62IqnUjX0N873bBTiUSsx96V826K4ctjb2BlBwALzK46rp2seDgb49CU7TCqpZ/0Gb1mv+AYqHr1pwPFwgWxn1ykG6GioX7ohI3qnbSmHrb/05/oipXTLEVt0uM=,iv:5cTxuT1euiLns833cB8gSOgTAuX9NvsYdyR8Hzd5D4o=,tag:F/bp2UpzzwfdXHenFL1YsA==,type:str]",
 		"unencrypted_suffix": "_unencrypted",
 		"version": "3.12.1"
 	}

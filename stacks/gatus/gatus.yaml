@@ -678,9 +678,9 @@ endpoints:
 
   # The web app's index: a 200 from the server itself, through Caddy and the
   # cert.
-  - name: "idun (path: caddy -> service)"
+  - name: "ido (path: caddy -> service)"
     group: "path"
-    url: "https://idun.svc.idanreed.com/"
+    url: "https://ido.svc.idanreed.com/"
     interval: 2m
     client:
       ignore-redirect: true
@@ -693,7 +693,7 @@ endpoints:
 
   # Liveness only: /api/health answers once the server listens and never
   # opens a database.
-  - name: "idun (service)"
+  - name: "ido (service)"
     group: "service"
     url: "http://127.0.0.1:10311/api/health"
     interval: 1m

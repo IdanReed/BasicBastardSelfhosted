@@ -197,12 +197,12 @@
     # first write to a root-owned /data exits the container. One directory holds
     # habits.db (SQLite, WAL), the whole state, dumped by backup-prepare.sh.
     "d /mnt/fast/idid 0755 1000 1000 -"
-    # === idun (bind sources in its compose.yaml) ===
+    # === ido (bind sources in its compose.yaml) ===
     # 1000:1000 — the uid compose pins with `user:`; the image itself has no
     # USER and no chown. The server mkdirs db/ and attachments/ under it on
     # first use, so a root-owned directory fails the first write. db/ holds one
     # SQLite file per database (WAL), dumped by backup-prepare.sh.
-    "d /mnt/fast/idun 0755 1000 1000 -"
+    "d /mnt/fast/ido 0755 1000 1000 -"
     # === immich (bind sources in its compose.yaml) ===
     # root:root everywhere on purpose: the immich images have no PUID/PGID and
     # run as root, the postgres image chowns pgdata itself, and
